@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use pymusr in published work, please cite it as below."
+title: "pymusr: pure-Python muSR data reduction and fitting"
+version: 0.1.0
+date-released: 2026-12-03
+license: MIT
+authors:
+  - family-names: "Frandsen"
+    given-names: "Benjamin"
+repository-code: "https://github.com/FrandsenGroup/pymusr"

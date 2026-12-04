@@ -1,0 +1,149 @@
+# pymusr
+
+Pure-Python reduction and fitting of muon spin rotation / relaxation (μSR) data.
+
+pymusr reads raw positron histograms, builds asymmetry spectra, and fits them with
+zero-, longitudinal- and transverse-field models. It supports single-run and global fits,
+statistical model selection, and systematic-error estimates. It needs only NumPy and SciPy
+(matplotlib is optional, for plots), with no compiled extensions and no external converters.
+
+It follows the conventions of [musrfit](https://lmu.web.psi.ch/musrfit/user/html/index.html)
+for the detector balance α and β, so parameters can be compared directly with musrfit results.
+
+## Installation
+
+```bash
+pip install git+https://github.com/FrandsenGroup/pymusr.git           # library
+pip install "pymusr[plot] @ git+https://github.com/FrandsenGroup/pymusr.git"   # with plotting
+# development
+git clone https://github.com/FrandsenGroup/pymusr.git && cd pymusr && pip install -e ".[dev]"
+```
+
+Python ≥ 3.9.
+
+## Quick start
+
+```python
+import pymusr as pm
+from pymusr.models import kubo_toyabe_gauss, multiply, exp_relax
+
+run = pm.read_run("data/012345.msr")            # TRIUMF MUD file
+print(run.summary())
+
+# 1. calibrate alpha with a weak-TF run in the paramagnetic phase
+wtf = pm.build_asymmetry(pm.read_run("data/012340.msr"), bin_ns=10, t_max=10)
+cal = pm.calibration.calibrate_alpha_wtf(wtf)
+alpha = pm.Param(cal.values["alpha"], fixed=True)          # fix alpha in ZF / LF fits
+
+# 2. fit a ZF spectrum: fine bins early, coarse bins late, model averaged over each bin
+asym = pm.concat(pm.build_asymmetry(run, bin_ns=10, t_max=1.5),
+                 pm.build_asymmetry(run, bin_ns=100, t_min=1.5, t_max=10))
+model = multiply(kubo_toyabe_gauss, exp_relax)             # A0 KT(Delta) exp(-f1_lam t)
+res = pm.fit_asymmetry(asym, model,
+                       {"A0": pm.Param(0.2, bounds=(0, 0.3)), "Delta": pm.Param(0.1, bounds=(0, 10)),
+                        "f1_lam": pm.Param(0.01, bounds=(0, 10))},
+                       alpha=alpha, n_sub=8)
+print(res.report())
+
+from pymusr.plotting import plot_fit
+plot_fit(res, t_max=8)
+```
+
+More complete scripts are in [`examples/`](examples):
+- `wtf_calibration.py`: calibrate α and the full asymmetry.
+- `zf_oscillations.py`: count the ZF precession frequencies with χ² tests.
+- `lf_global_kt.py`: global fit of a ZF + LF field scan.
+
+## Conventions
+
+| quantity | unit |
+|---|---|
+| time | µs (bin centres, relative to t0) |
+| field | G |
+| rates, Δ, ν | µs⁻¹ |
+| frequency | MHz |
+| phase | degrees |
+
+- Asymmetry (musrfit): A = (α f − b)/(αβ f + b), with f and b the "forward" and "backward" histograms. For TRIUMF the default pair is f = `Back`, b = `Forw`, which gives a positive initial asymmetry for surface muons.
+- **Fits are made to the raw asymmetry** (f − b)/(f + b). α and β are fit parameters (`alpha`, `beta_asym`) that enter through musrfit's transform, so the data errors are pure counting statistics.
+- Rebinning sums counts before forming the asymmetry. Errors include the uncertainty of the background estimate. Background windows are cut to a whole number of accelerator RF periods.
+- `Histogram.t0` is a 0-based, fractional bin index. Bin j is centred at (j − t0) × bin width.
+
+## What is included
+
+**Reading data (`pymusr.io`, `pymusr.run`)**
+- `read_run(path)` dispatches on the file extension. TRIUMF MUD (`.msr`) is implemented in pure Python, including packed histograms, VAX doubles and independent variables (magnet currents, temperatures) in `run.meta["ind_vars"]`.
+- `Run.from_arrays(...)` builds a run from any histograms, so data from other facilities can be used now. Readers for PSI and ISIS formats would be welcome contributions.
+
+**Asymmetry (`pymusr.asymmetry`)**
+- `build_asymmetry`, `concat` (mixed binning), `alpha_transform` / `alpha_correct`, `estimate_alpha_from_counts`.
+
+**Models (`pymusr.models`)**: each model is `f(t, **params)` with `.params` and `.defaults`.
+- **Building blocks:** `model` decorator, `combine` (sums, with optional shared parameters such as a common phase), `multiply` (relaxation factors), `rename`.
+- **TF:** `tf_exp`, `tf_gauss`, `tf_stretched`, `tf_exp_gauss`, `precession`.
+- **ZF:**
+  - relaxation: `exponential`, `gaussian`, `stretched_exp`, plus dimensionless `*_relax` factors and `constant`;
+  - static `kubo_toyabe_gauss` and `kubo_toyabe_lorentz`;
+  - ordered powders: `powder_order` (cosine) and `powder_order_bessel` (incommensurate);
+  - `oscillations(n, shape="cos0"|"cos"|"bessel", baseline=...)`, n precession lines plus any baseline.
+- **LF and dynamics:**
+  - `lf_kt_static` / `kubo_toyabe_lf`: static Gaussian Kubo–Toyabe in a longitudinal field, in closed form (Hayano et al., PRB 20, 850 (1979)), evaluated stably with the Faddeeva function.
+  - `static_powder`, `p_inf`, `PowderBasis`: static powder functions for *any* distribution of local-field magnitudes in an applied LF (helpers `maxwell_weights`, `gaussian_weights`, `lorentzian_kt_weights`). Use these when the internal fields of an ordered magnet only partly decouple.
+  - `strong_collision`, `kt_dynamic` / `kubo_toyabe_dynamic`: strong-collision dynamics for any static function. The Volterra solver uses product integration, so it stays accurate in the fast-fluctuation limit.
+  - `redfield_rate`, `redfield_exp`: fast-fluctuation relaxation.
+
+**Fitting (`pymusr.fitting`)**
+- `fit_asymmetry` (with `n_sub` bin averaging), `fit_multistart`, `phase_scan_fit`.
+- `fit_global` with shared parameters, including group sharing such as `"alpha#LF1000"`.
+- `profile` and `profile_interval` for profile-χ² errors and bounds, which matter for heavily damped frequencies and parameters at bounds.
+- `fft_spectrum` and `fft_peaks` for starting values.
+- `FitResult` provides `report()`, χ², dof, p-value, AIC/BIC, scaled errors, correlations and corrected data.
+
+**Model selection (`pymusr.selection`)**
+- `chi2_threshold`, `independent_frequencies` (look-elsewhere correction for the first frequency) and `select_n`.
+
+**Systematics (`pymusr.systematics`)**
+- `refit_variants` refits families of variants (bin width, time window, α ± σ, t0 shifts via `t0_variants`). The largest change in each family is added in quadrature.
+
+**Calibration (`pymusr.calibration`)**
+- `calibrate_alpha_wtf`, `save_calibration` / `load_calibration`, and `alpha_for_field`, which picks the calibrated α for each LF field.
+
+## Good practice (short version)
+
+1. Calibrate α and the full asymmetry from a weak-TF run in which the whole signal precesses. Calibrate again at every LF field, because α changes with the field.
+2. **Fix α in ZF and LF fits.** It is degenerate with any non-relaxing amplitude.
+3. Bound amplitudes at ≥ 0. Average models over bins (`n_sub`) when relaxation is fast compared with the bin width, or precession is fast in fine bins.
+4. Choose the number of components with χ² tests, not with 2σ amplitudes. Correct the first frequency for the look-elsewhere effect.
+5. In ZF, a discrete (commensurate) field gives a cosine with phase 0. A free phase that moves far from 0 indicates a broad, skewed field distribution: use the Bessel line shape.
+6. Evaluate t0 and binning systematics by refitting. χ² cannot choose them, because they change the data.
+7. In LF, the strong-collision model only allows an applied field to *reduce* relaxation. If a fitted ν grows with field, the model is ruled out.
+
+## Testing
+
+```bash
+pip install -e ".[dev]"
+pytest
+PYMUSR_TEST_MSR=/path/to/run.msr pytest tests/test_real_data.py   # optional check on a real file
+```
+
+If pytest hangs at start-up because of an unrelated plugin, run `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest`.
+
+## Contributing
+
+Issues and pull requests are welcome. Most useful are readers for other facilities' formats
+(PSI `.bin`/`.mdu`, ISIS NeXus), more models, and checks against musrfit. Please add a test with
+every new model, for example limiting cases or agreement with a numerical powder average.
+
+## Acknowledgments
+
+Many thanks are due to Alec Petersen, the primary developer of the python-based muSR analysis
+framework BEAMS (https://github.com/FrandsenGroup/beams), which served as a springboard for
+this package.
+
+## Citing
+
+See [`CITATION.cff`](CITATION.cff).
+
+## License
+
+MIT; see [`LICENSE`](LICENSE).
