@@ -78,9 +78,16 @@ More complete scripts are in [`examples/`](examples):
 - `read_run(path)` dispatches on the file extension. TRIUMF MUD (`.msr`) is implemented in pure Python, including packed histograms, VAX doubles and independent variables (magnet currents, temperatures) in `run.meta["ind_vars"]`.
 - `Run.from_arrays(...)` builds a run from any histograms, so data from other facilities can be used now. Readers for PSI and ISIS formats would be welcome contributions.
 - `sum_runs([run1, run2, ...])` adds the histograms of runs taken under the same conditions.
+- `with_histogram_settings(run, {"Back": {"t0": 624.0, "good": (630, 15000), "bkg": (50, 600)}})` returns a copy of the run with t0, good range or background changed and validated, e.g. to use settings chosen in the viewer in a script. `check_histogram_settings` performs the validation alone.
 
 **Asymmetry (`pymusr.asymmetry`)**
 - `build_asymmetry`, `concat` (mixed binning), `alpha_transform` / `alpha_correct`, `estimate_alpha_from_counts`, `background_level` (the background estimate `build_asymmetry` uses, with the bins actually used after RF-period shortening).
+- `histogram_pair(run, forward, backward)` gives the pair actually used: the default pair, or the given titles. If only one is given, the other member of the default pair completes it. `default_pair(titles)` returns the default pair.
+
+**Model-free summaries (`pymusr.spectra`)**
+- `fourier_spectrum(t, a, ...)`: the Fourier amplitude spectrum, normalised so that a line a·cos(2πνt) gives a peak of height ≈ a. It offers Gaussian, exponential or no apodization, and allows gaps in the time grid.
+- `integrate_asymmetry(t, a, da, width, t_min, t_max)` returns the integral Σ A·Δt over the bins whose centres lie in the window, together with the mean asymmetry over the window and propagated errors.
+- `integrated_asymmetry_scan(runs, bin_ns, t_min, t_max, alpha=...)` does the same for many runs, with their temperature and field. Uses include following a transition (loss of asymmetry in a weak TF or ZF) or a decoupling curve without fitting.
 
 **Models (`pymusr.models`)**: each model is `f(t, **params)` with `.params` and `.defaults`.
 - **Building blocks:** `model` decorator, `combine` (sums, with optional shared parameters such as a common phase), `multiply` (relaxation factors), `rename`.
@@ -135,7 +142,15 @@ More complete scripts are in [`examples/`](examples):
   - Settings can be reset to the file values, or copied to the same histogram in the selected or all runs. Modified runs are marked `*` in the run table.
 - **Installation check and bug reports:** `pymusr-view --check` prints the versions in use (Python, Qt binding and Qt, matplotlib, numpy, scipy) and runs a self-test of the viewer without opening a window. `pymusr-view --version` prints only the versions, and `pymusr-view --reset-layout` forgets the remembered window layout. The check also warns when packages are loaded from outside the environment, i.e. from the per-user site-packages folder or from `PYTHONPATH`. Python prefers those to the environment's own packages, so an old PyQt5 or matplotlib left there by another program can silently break things. Please include the output of `--check` in bug reports.
 - **Supported versions:** Python ≥ 3.9 with PySide6 ≥ 6.4 or PyQt6 and matplotlib ≥ 3.7 (oldest tested combination: Python 3.9, numpy 1.24, scipy 1.10, matplotlib 3.7.0, PySide6 6.4.0.1). Continuous integration tests the viewer, headless, on Linux, Windows and macOS with both bindings, and also at the oldest supported versions (`constraints/gui-minimum.txt`). A weekly run catches breakage from new releases of the dependencies. The viewer uses only public Qt and matplotlib APIs, through matplotlib's binding-neutral `qt_compat` layer. Its dependencies are the scientific stack plus one Qt binding, and it is installed with pip like any package. To keep it working, install pymusr in its own environment (conda or venv) rather than in the system or per-user Python.
-- The computations (`binned_asymmetry`, `fourier_spectrum`, `apply_overrides`, `histogram_info`) are in `pymusr.viewer.core` and work without Qt. The Fourier amplitude is normalised so that a line a·cos(2πνt) gives a peak of height ≈ a, independent of the bin width and window length.
+- **Integrated asymmetry** (*Integrate…* in a panel, or the **Analysis** menu):
+  - It integrates the asymmetry of the selected runs (or the shown runs, or all runs) over the panel's time window at the panel's bin width, with each run's α and histogram settings.
+  - It plots the integral (or the mean asymmetry over the window) against temperature, field or run number, and lists the values in a table.
+  - It follows changes in the panel, the run table and the histogram window.
+  - *Export…* writes a text table, readable with `numpy.loadtxt`. Its header records the window, bin and histogram pair, and notes record runs with changed histogram settings.
+- **Code structure:**
+  - The muSR analysis is in the library (`pymusr.asymmetry`, `pymusr.spectra`, `pymusr.run`).
+  - `pymusr.viewer.core` holds the viewer's session model without Qt: loaded runs with α and validated histogram overrides, the histogram and pair information, and the export formats.
+  - The Qt modules (`widgets`, `panels`, `histograms`, `integration`, `app`) contain only widgets and drawing, and reach the library only through `core`. The tests enforce this layering.
 
 **Systematics (`pymusr.systematics`)**
 - `refit_variants` refits families of variants (bin width, time window, α ± σ, t0 shifts via `t0_variants`). The largest change in each family is added in quadrature.

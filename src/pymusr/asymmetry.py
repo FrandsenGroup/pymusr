@@ -125,18 +125,29 @@ def background_level(counts, bkg_range, ns_per_bin: float, rf_period_ns: Optiona
 
 def histogram_pair(run: Run, forward: Optional[str] = None, backward: Optional[str] = None) -> Tuple[str, str]:
     """(forward, backward) histogram titles used for the asymmetry: the given ones, or the first of
-    DEFAULT_PAIRS present in the run (TRIUMF: f = Back, b = Forw)."""
+    DEFAULT_PAIRS present in the run (TRIUMF: f = Back, b = Forw). If only one is given, the other is the
+    remaining member of that default pair (forward="Forw" gives ("Forw", "Back"))."""
     return _pair(run, forward, backward)
+
+
+def default_pair(titles: Sequence[str]) -> Optional[Tuple[str, str]]:
+    """The first of DEFAULT_PAIRS whose two histograms are both in ``titles`` (case-insensitive), or None."""
+    low = {t.lower() for t in titles}
+    return next(((f, b) for f, b in DEFAULT_PAIRS if f.lower() in low and b.lower() in low), None)
 
 
 def _pair(run: Run, forward, backward):
     if forward and backward:
         return forward, backward
-    titles = [t.lower() for t in run.hist_titles]
-    for f, b in DEFAULT_PAIRS:
-        if f.lower() in titles and b.lower() in titles:
-            return f, b
-    raise ValueError(f"Give forward= and backward= histogram titles; run has {run.hist_titles}")
+    pair = default_pair(run.hist_titles)
+    if pair is None:
+        raise ValueError(f"Give forward= and backward= histogram titles; run has {run.hist_titles}")
+    # one of the two given: complete it with the other member of the default pair
+    if forward:
+        return forward, pair[1] if pair[1].lower() != forward.lower() else pair[0]
+    if backward:
+        return pair[0] if pair[0].lower() != backward.lower() else pair[1], backward
+    return pair
 
 
 def build_asymmetry(run, forward: Optional[str] = None, backward: Optional[str] = None,

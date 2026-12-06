@@ -120,11 +120,7 @@ def self_test(verbose: bool = True):
 
     def window():
         w = A.ViewerWindow(remember=False)
-        e = A.RunEntry.from_run(run, A.COLORS[0])
-        w.entries.append(e)
-        w._refresh_hist_choices()
-        w._refresh_limits()
-        w.rebuild_table()
+        e, = w.add_runs([run])
         for p in w.panels:
             p.redraw()
         assert all(len(p.last) == 1 for p in w.panels), "panels did not draw the run"
@@ -161,6 +157,16 @@ def self_test(verbose: bool = True):
         H.close()
         return "markers drawn, mouse drag moved t0, reset"
     step("histogram window", histograms)
+
+    def integration():
+        w.open_integration(w.panels[0])
+        W = w.integ_win
+        W.recompute()
+        assert len(W.rows) == 1 and "error_msg" not in W.rows[0], W.rows
+        assert len(W.fig.axes[0].containers) == 1, "no point plotted"
+        W.close()
+        return f"integrated asymmetry plotted ({W.rows[0]['integral']:.4f} us)"
+    step("integrated asymmetry window", integration)
     w.close()
     return results
 

@@ -78,8 +78,8 @@ def t0_variants(run: Run, forward: str = None, backward: str = None,
                 shifts: Dict[str, Tuple[float, float]] = None) -> Dict[str, List[dict]]:
     """Variant dicts for refit_variants that shift t0 (in raw bins): "t0 common" moves both
     histograms (time origin), "t0 relative" moves the backward one (misalignment)."""
-    from .asymmetry import _pair
-    f, b = _pair(run, forward, backward)
+    from .asymmetry import histogram_pair
+    f, b = histogram_pair(run, forward, backward)
     t0f, t0b = run.hist(f).t0, run.hist(b).t0
     shifts = shifts or {"t0 common": [(-1, -1), (1, 1)], "t0 relative": [(0, -1), (0, 1)]}
     return {fam: [dict(t0=(t0f + df, t0b + db)) for df, db in lst] for fam, lst in shifts.items()}
