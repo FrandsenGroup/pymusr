@@ -16,4 +16,4 @@ from .fitting import (FitResult, GlobalFitResult, Param, fit_asymmetry, fit_glob
 from .io import read_run, read_mud
 from .run import Histogram, Run
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"

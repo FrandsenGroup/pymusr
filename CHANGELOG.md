@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (2026-12-05)
+First release on PyPI (`pip install pymusr`). No changes to the analysis code.
+- Tested on Python 3.9-3.14 on Linux, Windows and macOS (GitHub Actions).
+- Packaging: the version is defined once (`pymusr.__version__`); license metadata in the current
+  standard form (`license = "MIT"`, `license-files`); release workflow that publishes to PyPI.
+
 ## 0.1.0 (2026-12-03)
 First release.
 - Pure-Python TRIUMF MUD (`.msr`) reader; facility-independent `Run` / `Histogram` containers (`Run.from_arrays` for other formats).
