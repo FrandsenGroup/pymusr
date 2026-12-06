@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.9", "3.11", "3.13"]
+        python-version: ["3.9", "3.11", "3.13", "3.14"]
         exclude:                      # ubuntu-latest has no Python 3.9 build (3.9 is end-of-life)
           - os: ubuntu-latest
             python-version: "3.9"
