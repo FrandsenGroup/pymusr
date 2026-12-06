@@ -123,6 +123,12 @@ def background_level(counts, bkg_range, ns_per_bin: float, rf_period_ns: Optiona
     return float(seg.mean()), float(seg.mean() / len(seg)), (b1, b1 + len(seg) - 1)
 
 
+def histogram_pair(run: Run, forward: Optional[str] = None, backward: Optional[str] = None) -> Tuple[str, str]:
+    """(forward, backward) histogram titles used for the asymmetry: the given ones, or the first of
+    DEFAULT_PAIRS present in the run (TRIUMF: f = Back, b = Forw)."""
+    return _pair(run, forward, backward)
+
+
 def _pair(run: Run, forward, backward):
     if forward and backward:
         return forward, backward

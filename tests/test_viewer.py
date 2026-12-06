@@ -5,23 +5,12 @@ import numpy as np
 import pytest
 
 import pymusr as pm
-from pymusr.viewer.core import (apply_overrides, binned_asymmetry, find_run_files, fourier_spectrum, histogram_info,
-                                parse_run_numbers)
+from pymusr.viewer.core import (apply_overrides, binned_asymmetry, demo_run, find_run_files, fourier_spectrum,
+                                histogram_info, parse_run_numbers)
 
 
 def _synthetic_run(a0=0.2, nu=5.0, lam=0.3, n0=2.0e4, ns=0.78125, nb=12000, seed=1, alpha=1.0):
-    """Two histograms with f/b = (1 +/- A(t)) exp(-t/tau), A = a0 cos(2 pi nu t) exp(-lam t); f scaled by 1/alpha."""
-    rng = np.random.default_rng(seed)
-    t0 = 100.0
-    t = (np.arange(nb) - t0) * ns * 1e-3
-    A = a0 * np.cos(2 * np.pi * nu * t) * np.exp(-lam * np.clip(t, 0, None))
-    decay = np.where(t >= 0, np.exp(-np.clip(t, 0, None) / pm.TAU_MU), 0.0)
-    f = rng.poisson(n0 * (1 + A) * decay / alpha)
-    b = rng.poisson(n0 * (1 - A) * decay)
-    f, b = f + rng.poisson(5.0, nb), b + rng.poisson(5.0, nb)      # flat background of 5 counts/bin
-    return pm.Run.from_arrays({"Back": f, "Forw": b}, ns, {"Back": t0, "Forw": t0},
-                              good={"Back": (101, nb - 1), "Forw": (101, nb - 1)},
-                              bkg={"Back": (5, 90), "Forw": (5, 90)}, run_number=1, temperature=5.0)
+    return demo_run(seed=seed, a0=a0, nu=nu, lam=lam, n0=n0, ns_per_bin=ns, n_bins=nb, alpha=alpha)
 
 
 def test_binned_asymmetry_matches_build_asymmetry():
@@ -238,3 +227,66 @@ def test_gui_layout_view_menu_and_memory(tmp_path):
         w2.close()
     finally:
         A.ViewerWindow.SETTINGS_FILE = None
+
+
+def test_toolbar_busy_accepts_string_and_enum_modes():
+    pytest.importorskip("matplotlib")
+    try:
+        from pymusr.viewer.app import toolbar_busy
+    except ImportError as e:
+        pytest.skip(f"Qt not available: {e}")
+    import enum
+
+    class Mode(str, enum.Enum):          # as in matplotlib >= 3.3
+        NONE = ""
+        ZOOM = "zoom rect"
+
+    class TB:
+        def __init__(self, mode):
+            self.mode = mode
+    assert not toolbar_busy(TB(""))                  # older matplotlib: plain strings
+    assert toolbar_busy(TB("zoom rect"))
+    assert not toolbar_busy(TB(Mode.NONE))
+    assert toolbar_busy(TB(Mode.ZOOM))
+    assert not toolbar_busy(object())                # no mode attribute at all
+
+
+def test_self_check_passes():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        import pymusr.viewer.app  # noqa: F401
+    except ImportError as e:
+        pytest.skip(f"Qt not available: {e}")
+    from pymusr.viewer import diagnostics
+    results = diagnostics.self_test(verbose=False)
+    assert [r[0] for r in results] == ["computations", "Qt binding and application", "viewer window",
+                                       "histogram window"]
+    assert all(ok for _, ok, _ in results), [r for r in results if not r[1]]
+    assert "Python" in diagnostics.environment_report()
+
+
+def test_command_line_version_and_missing_qt(monkeypatch, capsys):
+    import sys
+    from pymusr import viewer
+    assert viewer.main(["--version"]) == 0
+    assert "matplotlib" in capsys.readouterr().out
+    # simulate a missing/broken Qt binding: hide the module from both the import system and the package
+    monkeypatch.setitem(sys.modules, "pymusr.viewer.app", None)
+    monkeypatch.delattr(viewer, "app", raising=False)
+    with pytest.raises(ImportError):
+        from pymusr.viewer import app  # noqa: F401
+    assert viewer.main([]) == 1
+    assert 'pip install "pymusr[gui]"' in capsys.readouterr().err
+
+
+def test_shadowing_warnings_flags_packages_outside_the_environment(monkeypatch, tmp_path):
+    import sys
+    import types
+    from pymusr.viewer import diagnostics
+    assert isinstance(diagnostics.shadowing_warnings(), list)
+    fake = types.ModuleType("PyQt5")
+    fake.__file__ = str(tmp_path / "PyQt5" / "__init__.py")
+    monkeypatch.setitem(sys.modules, "PyQt5", fake)
+    w = diagnostics.shadowing_warnings()
+    assert any(s.startswith("PyQt5 is loaded from") for s in w)
+    assert "PYTHONNOUSERSITE" in w[-1]

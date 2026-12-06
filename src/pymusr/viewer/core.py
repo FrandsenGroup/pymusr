@@ -158,3 +158,21 @@ def histogram_info(run, title: str, rf_period_ns="auto") -> dict:
     return dict(t0=h.t0, t0_us=h.t0 * ns * 1e-3, ns_per_bin=ns, good=h.good, good_us=(us(h.good[0]), us(h.good[1])),
                 bkg=h.bkg, bkg_used=used, bkg_mean=mean, bkg_err=float(np.sqrt(var)), peak_bin=peak,
                 n_events=int(h.counts.sum()), rf_period_ns=rf_period_ns)
+
+
+def demo_run(seed: int = 1, a0: float = 0.2, nu: float = 5.0, lam: float = 0.3, n0: float = 2.0e4,
+             ns_per_bin: float = 0.78125, n_bins: int = 12000, alpha: float = 1.0, background: float = 5.0):
+    """A synthetic two-histogram run (Back/Forw, t0 = bin 100) with A(t) = a0 cos(2 pi nu t) exp(-lam t),
+    a flat background and Poisson noise; for tests, demos and ``pymusr-view --check``."""
+    from ..run import Run
+    from ..constants import TAU_MU
+    rng = np.random.default_rng(seed)
+    t0 = 100.0
+    t = (np.arange(n_bins) - t0) * ns_per_bin * 1e-3
+    A = a0 * np.cos(2 * np.pi * nu * t) * np.exp(-lam * np.clip(t, 0, None))
+    decay = np.where(t >= 0, np.exp(-np.clip(t, 0, None) / TAU_MU), 0.0)
+    f = rng.poisson(n0 * (1 + A) * decay / alpha) + rng.poisson(background, n_bins)
+    b = rng.poisson(n0 * (1 - A) * decay) + rng.poisson(background, n_bins)
+    return Run.from_arrays({"Back": f, "Forw": b}, ns_per_bin, {"Back": t0, "Forw": t0},
+                           good={"Back": (101, n_bins - 1), "Forw": (101, n_bins - 1)},
+                           bkg={"Back": (5, 90), "Forw": (5, 90)}, run_number=1, temperature=5.0)

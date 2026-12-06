@@ -10,7 +10,7 @@ Quick start::
 """
 from . import models, selection, systematics, calibration, linesearch
 from .asymmetry import (Asymmetry, alpha_correct, alpha_transform, background_level, build_asymmetry, concat,
-                        estimate_alpha_from_counts)
+                        estimate_alpha_from_counts, histogram_pair)
 from .constants import GAMMA_MU, GAMMA_MU_RAD, TAU_MU, field_to_freq, freq_to_field
 from .fitting import (FitResult, GlobalFitResult, Param, fit_asymmetry, fit_global, fit_multistart, fft_peaks,
                       fft_spectrum, phase_scan_fit, profile, profile_interval)

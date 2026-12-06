@@ -28,7 +28,7 @@ from ..asymmetry import DEFAULT_PAIRS  # noqa: E402
 from ..io import read_run  # noqa: E402
 from .core import (APODIZATIONS, apply_overrides, binned_asymmetry, find_run_files,  # noqa: E402
                    fourier_spectrum, freq_to_gauss, histogram_info, parse_run_numbers)
-from ..asymmetry import _pair  # noqa: E402
+from ..asymmetry import histogram_pair  # noqa: E402
 
 Signal = getattr(QtCore, "Signal", None) or getattr(QtCore, "pyqtSignal")
 Qt = QtCore.Qt
@@ -416,6 +416,16 @@ class PlotPanel(QtWidgets.QWidget):
                     for row in zip(r["f"], r["amp"]):
                         fh.write("%.5f %.6e\n" % row)
         self.window.status(f"exported {len(self.last)} runs to {path}")
+
+
+def toolbar_busy(toolbar) -> bool:
+    """True while the toolbar's zoom or pan tool is active. matplotlib has represented the mode as a string
+    ("" when idle) and as an enum with NONE = ""; accept both, and future enums with a NONE member."""
+    mode = getattr(toolbar, "mode", "")
+    name = getattr(mode, "name", None)
+    if name is not None:
+        return name != "NONE"
+    return bool(str(mode))
 
 
 def fit_to_screen(win, fx, fy):
@@ -851,7 +861,7 @@ class HistogramWindow(QtWidgets.QWidget):
             s += "no background subtraction"
         s += f"; {info['n_events']:,} counts."
         try:
-            f, b = _pair(self.entry.run, self.viewer.forward(), self.viewer.backward())
+            f, b = histogram_pair(self.entry.run, self.viewer.forward(), self.viewer.backward())
         except ValueError:
             return s
         if self.title in (f, b):
@@ -907,7 +917,7 @@ class HistogramWindow(QtWidgets.QWidget):
         return best[1] if best else None
 
     def _press(self, ev):
-        if self.ax is None or self.toolbar.mode or ev.inaxes is not self.ax or ev.button != 1:
+        if self.ax is None or toolbar_busy(self.toolbar) or ev.inaxes is not self.ax or int(ev.button or 0) != 1:
             return
         self.drag = self._near(ev)
 
@@ -931,7 +941,7 @@ class HistogramWindow(QtWidgets.QWidget):
         if self.ax is None or ev.inaxes is not self.ax:
             return
         if self.drag is None:
-            if not self.toolbar.mode:
+            if not toolbar_busy(self.toolbar):
                 if self._near(ev):
                     self.canvas.setCursor(QtGui.QCursor(Qt.CursorShape.SplitHCursor))
                 else:
@@ -1137,10 +1147,18 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     SETTINGS_FILE = None    # tests (or users) may point this at an .ini file instead of the system store
 
-    def _settings(self):
-        if self.SETTINGS_FILE:
-            return QtCore.QSettings(str(self.SETTINGS_FILE), QtCore.QSettings.Format.IniFormat)
+    @classmethod
+    def _settings(cls):
+        if cls.SETTINGS_FILE:
+            return QtCore.QSettings(str(cls.SETTINGS_FILE), QtCore.QSettings.Format.IniFormat)
         return QtCore.QSettings("pymusr", "viewer")
+
+    @classmethod
+    def clear_settings(cls):
+        """Forget the remembered window layout (``pymusr-view --reset-layout``)."""
+        st = cls._settings()
+        st.clear()
+        st.sync()
 
     def _restore_layout(self) -> bool:
         """Restore size, position, pane sizes and visibility from the last session, clamped to the screen."""

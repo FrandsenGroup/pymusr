@@ -18,6 +18,11 @@
 - New interactive viewer `pymusr.viewer` (`pymusr-view` command; extra `pymusr[gui]`). It shows two panels side by side with asymmetry and Fourier spectra. Each panel has its own window and binning (sliders and text fields), overlays with vertical offsets, per-run α (default 1), run loading by number and data export. Its Qt-free core, `pymusr.viewer.core`, provides `binned_asymmetry`, `fourier_spectrum` (amplitude-normalised, with gaps allowed), `parse_run_numbers` and `find_run_files`.
 - Viewer histogram window: raw counts with draggable t0, good-range and background markers (or typed values). Edits are per-run overrides that propagate to the asymmetry panels, with reset to file values and copy to other runs. `viewer.core.apply_overrides` and `histogram_info` were added.
 - `background_level(counts, range, ns_per_bin, rf_period_ns)`: the background estimate of `build_asymmetry`, now public (no change in results).
+- Viewer maintenance:
+  - `pymusr-view --check` (environment report and headless self-test, including a simulated mouse drag), `--version` and `--reset-layout`. The check warns about packages loaded from the per-user site-packages folder or `PYTHONPATH`.
+  - `histogram_pair(run, forward, backward)` is now public; the viewer uses no private pymusr functions.
+  - The viewer works with matplotlib toolbar modes given as strings (old versions) or as enums (new versions).
+  - CI: headless viewer tests on Linux, Windows and macOS with PySide6 and PyQt6, a job at the minimum versions (`constraints/gui-minimum.txt`), and a weekly scheduled run.
 - README: fixed a broken line in the `LineSearch` example.
 
 ## 0.1.1 (2026-12-05)
