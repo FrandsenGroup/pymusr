@@ -128,7 +128,7 @@ class FloatControl(QtWidgets.QWidget):
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lab = QtWidgets.QLabel(label)
-        lab.setMinimumWidth(52)
+        lab.setMinimumWidth(36)
         self.slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(0, self.N)
         self.spin = QtWidgets.QDoubleSpinBox()
@@ -136,7 +136,7 @@ class FloatControl(QtWidgets.QWidget):
         self.spin.setSingleStep(step)
         self.spin.setKeyboardTracking(False)          # emit on Enter / focus change, not on every keystroke
         self.spin.setSuffix(suffix)
-        self.spin.setMinimumWidth(95)
+        self.spin.setMinimumWidth(80)
         lay.addWidget(lab)
         lay.addWidget(self.slider, 1)
         lay.addWidget(self.spin)
@@ -219,7 +219,7 @@ class PlotPanel(QtWidgets.QWidget):
         self.window = window
         self.fig = Figure(figsize=(6, 6), layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.fig)
-        self.canvas.setMinimumHeight(380)
+        self.canvas.setMinimumSize(250, 220)
         self.toolbar = NavigationToolbar2QT(self.canvas, self)
         self.last = []                                     # data last drawn (for export)
         self._timer = QtCore.QTimer(self)
@@ -244,7 +244,7 @@ class PlotPanel(QtWidgets.QWidget):
         self.legend.setChecked(True)
 
         # Fourier controls
-        self.fft_on = QtWidgets.QCheckBox("Fourier spectrum")
+        self.fft_on = QtWidgets.QCheckBox("show")
         self.fft_on.setChecked(True)
         self.fmin = _spin(0, 1e5, 0.0, 2, 1.0)
         self.fmax = _spin(0.01, 1e5, f_max, 2, 1.0)
@@ -258,32 +258,37 @@ class PlotPanel(QtWidgets.QWidget):
         self.fnorm = QtWidgets.QCheckBox("normalize")
         self.export_btn = QtWidgets.QPushButton("Export data…")
 
-        g = QtWidgets.QGridLayout()
-        g.setContentsMargins(4, 2, 4, 2)
-        g.addWidget(self.tmin, 0, 0, 1, 6)
-        g.addWidget(self.tmax, 1, 0, 1, 6)
-        g.addWidget(self.bin, 2, 0, 1, 5)
-        g.addWidget(self.bin_actual, 2, 5)
-        row = QtWidgets.QHBoxLayout()
-        for w in (self.yauto, QtWidgets.QLabel("y"), self.ymin, QtWidgets.QLabel("to"), self.ymax,
-                  QtWidgets.QLabel("offset"), self.offset, self.errors, self.lines, self.legend):
-            row.addWidget(w)
-        row.addStretch(1)
-        g.addLayout(row, 3, 0, 1, 6)
-        row2 = QtWidgets.QHBoxLayout()
-        for w in (self.fft_on, QtWidgets.QLabel("from"), self.fmin, QtWidgets.QLabel("to"), self.fmax, self.funit,
-                  QtWidgets.QLabel("apod."), self.apod, QtWidgets.QLabel("τ"), self.tau):
-            row2.addWidget(w)
-        row2.addStretch(1)
-        g.addLayout(row2, 4, 0, 1, 6)
-        row3 = QtWidgets.QHBoxLayout()
-        for w in (QtWidgets.QLabel("FFT offset"), self.foffset, self.fnorm):
-            row3.addWidget(w)
-        row3.addStretch(1)
-        row3.addWidget(self.export_btn)
-        g.addLayout(row3, 5, 0, 1, 6)
-        box = QtWidgets.QGroupBox(title)
-        box.setLayout(g)
+        def hrow(*widgets):
+            r = QtWidgets.QHBoxLayout()
+            r.setSpacing(4)
+            for w_ in widgets:
+                r.addWidget(QtWidgets.QLabel(w_) if isinstance(w_, str) else w_)
+            r.addStretch(1)
+            return r
+
+        tbox = QtWidgets.QWidget()
+        tl = QtWidgets.QVBoxLayout(tbox)
+        tl.setContentsMargins(4, 2, 4, 2)
+        tl.setSpacing(2)
+        tl.addWidget(self.tmin)
+        tl.addWidget(self.tmax)
+        tl.addWidget(self.bin)
+        tl.addLayout(hrow(self.bin_actual))
+        tl.addLayout(hrow(self.yauto, "y", self.ymin, "to", self.ymax))
+        tl.addLayout(hrow("offset", self.offset, self.errors, self.lines, self.legend))
+        fbox = QtWidgets.QWidget()
+        fl = QtWidgets.QVBoxLayout(fbox)
+        fl.setContentsMargins(4, 2, 4, 2)
+        fl.setSpacing(2)
+        fl.addLayout(hrow(self.fft_on, "from", self.fmin, "to", self.fmax, self.funit))
+        fl.addLayout(hrow("apodization", self.apod, "τ", self.tau))
+        fl.addLayout(hrow("offset", self.foffset, self.fnorm))
+        fl.addLayout(hrow(self.export_btn))
+        controls = QtWidgets.QTabWidget()          # tabs keep each panel narrow enough for small screens
+        controls.addTab(tbox, f"{title}: time spectrum")
+        controls.addTab(fbox, "Fourier spectrum")
+        controls.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Maximum)
+        box = controls
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
@@ -413,6 +418,15 @@ class PlotPanel(QtWidgets.QWidget):
         self.window.status(f"exported {len(self.last)} runs to {path}")
 
 
+def fit_to_screen(win, fx, fy):
+    """Size a window to a fraction of the available screen area (logical pixels) and centre it."""
+    scr = win.screen() if hasattr(win, "screen") and win.screen() else QtWidgets.QApplication.primaryScreen()
+    g = scr.availableGeometry()
+    w, h = int(g.width() * fx), int(g.height() * fy)
+    win.resize(w, h)
+    win.move(g.x() + (g.width() - w) // 2, g.y() + (g.height() - h) // 2)
+
+
 # ------------------------------------------------------------------------------------------ histogram window
 class HistogramWindow(QtWidgets.QWidget):
     """Raw counts of one histogram of one run, with t0, the good (usable) range and the background range.
@@ -427,7 +441,7 @@ class HistogramWindow(QtWidgets.QWidget):
         super().__init__(None, Qt.WindowType.Window)
         self.viewer = viewer
         self.setWindowTitle("pymusr viewer – histograms")
-        self.resize(1150, 780)
+        fit_to_screen(self, 0.75, 0.80)
         self.entry: Optional[RunEntry] = None
         self.title: Optional[str] = None
         self.lines, self.spans, self.drag, self.ax, self.bkg_line = {}, {}, None, None, None
@@ -436,8 +450,15 @@ class HistogramWindow(QtWidgets.QWidget):
         self.run_combo.setMinimumWidth(200)
         self.hist_combo = QtWidgets.QComboBox()
         self.hist_combo.setMinimumWidth(90)
-        self.logy = QtWidgets.QCheckBox("log counts")
-        self.logy.setChecked(True)
+        self.yscale = QtWidgets.QComboBox()
+        self.yscale.addItems(["log", "linear"])
+        self.yscale.setToolTip("scale of the counts axis")
+        self.xlo, self.xhi = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
+        for sp in (self.xlo, self.xhi):
+            sp.setKeyboardTracking(False)
+            sp.setRange(0, 10 ** 7)
+            sp.setToolTip("displayed bin range: type a value and press Enter (follows the toolbar zoom too)")
+        self._xlim_busy = False
         self.dbin = QtWidgets.QSpinBox()
         self.dbin.setRange(1, 1000)
         self.dbin.setValue(1)
@@ -479,11 +500,16 @@ class HistogramWindow(QtWidgets.QWidget):
 
         top = QtWidgets.QHBoxLayout()
         for w in (QtWidgets.QLabel("run"), self.run_combo, QtWidgets.QLabel("histogram"), self.hist_combo,
-                  self.logy, QtWidgets.QLabel("display bins"), self.dbin, QtWidgets.QLabel("   zoom:")):
+                  QtWidgets.QLabel("   y scale"), self.yscale, QtWidgets.QLabel("   display bins"), self.dbin):
             top.addWidget(w)
-        for b in zoom_btns:
-            top.addWidget(b)
         top.addStretch(1)
+        top2 = QtWidgets.QHBoxLayout()
+        for w in (QtWidgets.QLabel("show bins"), self.xlo, QtWidgets.QLabel("to"), self.xhi,
+                  QtWidgets.QLabel("   zoom to:")):
+            top2.addWidget(w)
+        for b in zoom_btns:
+            top2.addWidget(b)
+        top2.addStretch(1)
 
         form = QtWidgets.QGridLayout()
         form.addWidget(QtWidgets.QLabel("<b style='color:#d62728'>t0</b> (bin)"), 0, 0)
@@ -503,7 +529,8 @@ class HistogramWindow(QtWidgets.QWidget):
         for b in (reset_h, reset_r, copy_sel, copy_all):
             btns.addWidget(b)
         btns.addStretch(1)
-        hint = QtWidgets.QLabel("Drag the markers in the plot (they snap to whole bins) or type values and press "
+        hint = QtWidgets.QLabel("Zoom with the bin-range fields, the zoom buttons or the toolbar magnifier. "
+                                "Drag the markers in the plot (they snap to whole bins) or type values and press "
                                 "Enter. Changes go to the asymmetry viewer at once; the data files are not changed. "
                                 "Bins are 0-based raw bins and ranges include both ends.")
         hint.setStyleSheet("color: gray; font-size: 9pt")
@@ -511,6 +538,7 @@ class HistogramWindow(QtWidgets.QWidget):
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.addLayout(top)
+        lay.addLayout(top2)
         lay.addWidget(self.toolbar)
         lay.addWidget(self.canvas, 1)
         lay.addLayout(form)
@@ -520,7 +548,9 @@ class HistogramWindow(QtWidgets.QWidget):
 
         self.run_combo.currentIndexChanged.connect(self._run_changed)
         self.hist_combo.currentIndexChanged.connect(self._hist_changed)
-        self.logy.toggled.connect(lambda _: self.draw())
+        self.yscale.currentIndexChanged.connect(lambda _: self._rescale_y())
+        self.xlo.valueChanged.connect(self._xrange_typed)
+        self.xhi.valueChanged.connect(self._xrange_typed)
         self.dbin.valueChanged.connect(lambda _: self.draw())
         for sp in (self.t0, self.good0, self.good1, self.bkg0, self.bkg1):
             sp.valueChanged.connect(self._spin_changed)
@@ -680,7 +710,8 @@ class HistogramWindow(QtWidgets.QWidget):
     def draw(self, reset_view=False):
         if self.entry is None or self.title is None:
             return
-        old = None if (reset_view or self.ax is None) else (self.ax.get_xlim(), self.ax.get_ylim())
+        old = None if (reset_view or self.ax is None) else (self.ax.get_xlim(), self.ax.get_ylim(),
+                                                            self.ax.get_yscale() == "log")
         h = self.entry.run.hist(self.title)
         k = self.dbin.value()
         c = h.counts.astype(float)
@@ -689,8 +720,8 @@ class HistogramWindow(QtWidgets.QWidget):
         x = np.arange(nb) * k + 0.5 * (k - 1)
         self.fig.clear()
         ax = self.ax = self.fig.add_subplot(111)
-        ax.step(x, np.where(y > 0, y, np.nan) if self.logy.isChecked() else y, where="mid", color="0.25", lw=0.7)
-        if self.logy.isChecked():
+        ax.step(x, np.where(y > 0, y, np.nan) if self._log() else y, where="mid", color="0.25", lw=0.7)
+        if self._log():
             ax.set_yscale("log")
         self.spans = {"good": ax.axvspan(0, 1, color="C2", alpha=0.10, lw=0),
                       "bkg": ax.axvspan(0, 1, color="C1", alpha=0.22, lw=0)}
@@ -710,12 +741,64 @@ class HistogramWindow(QtWidgets.QWidget):
         ax.set_title(f"run {self.entry.number}{' (modified)' if self.entry.modified else ''}, histogram {self.title}",
                      fontsize=10)
         self._update_artists(draw=False)
-        if old:
+        for sp in (self.xlo, self.xhi):
+            sp.setMaximum(len(c) - 1)
+        ax.callbacks.connect("xlim_changed", self._xlim_changed)
+        if old and (old[2] == self._log()):
             ax.set_xlim(old[0])
             ax.set_ylim(old[1])
+        elif old:
+            ax.set_xlim(old[0])
+            self._rescale_y()
         else:
             ax.set_xlim(0, len(c) - 1)
         self._update_info()
+        self.canvas.draw_idle()
+
+    def _log(self):
+        return self.yscale.currentText() == "log"
+
+    def _xlim_changed(self, ax):
+        """Keep the bin-range fields in step with the axes (toolbar zoom/pan, zoom buttons)."""
+        if self._xlim_busy:
+            return
+        lo, hi = ax.get_xlim()
+        for sp, v in ((self.xlo, lo), (self.xhi, hi)):
+            sp.blockSignals(True)
+            sp.setValue(int(round(min(max(v, 0), sp.maximum()))))
+            sp.blockSignals(False)
+
+    def _xrange_typed(self, *_):
+        lo, hi = self.xlo.value(), self.xhi.value()
+        if hi <= lo:
+            self._message("bin range: the last bin must be after the first")
+            return
+        self.set_xrange(lo, hi)
+
+    def set_xrange(self, lo, hi):
+        """Show bins lo..hi and fit the counts axis to the counts in view."""
+        if self.ax is None:
+            return
+        self.ax.set_xlim(lo - 0.5, hi + 0.5)
+        self._rescale_y()
+
+    def _rescale_y(self):
+        if self.ax is None or self.entry is None:
+            return
+        self.ax.set_yscale("log" if self._log() else "linear")
+        h = self.entry.run.hist(self.title)
+        lo, hi = self.ax.get_xlim()
+        k = self.dbin.value()
+        c = h.counts[max(int(lo), 0):max(int(hi) + 1, 1)].astype(float)
+        nb = len(c) // k
+        c = c[:nb * k].reshape(nb, k).sum(1) if nb else c * k
+        if len(c):
+            if self._log():
+                pos = c[c > 0]
+                if len(pos):
+                    self.ax.set_ylim(pos.min() / 1.5, pos.max() * 1.5)
+            else:
+                self.ax.set_ylim(0, max(c.max(), 1) * 1.08)
         self.canvas.draw_idle()
 
     @staticmethod
@@ -808,16 +891,7 @@ class HistogramWindow(QtWidgets.QWidget):
             b = v["bkg"] or (0, int(v["t0"]))
             pad = max(20, (b[1] - b[0]) // 3)
             lo, hi = b[0] - pad, b[1] + pad
-        self.ax.set_xlim(lo, hi)
-        k = self.dbin.value()
-        c = h.counts[max(int(lo), 0):int(hi) + 1].astype(float) * k
-        if len(c) and self.logy.isChecked():
-            pos = c[c > 0]
-            if len(pos):
-                self.ax.set_ylim(pos.min() / 1.5, pos.max() * 1.5)
-        elif len(c):
-            self.ax.set_ylim(0, c.max() * 1.08)
-        self.canvas.draw_idle()
+        self.set_xrange(max(lo, 0), min(hi, h.n_bins - 1))
 
     # ------------------------------------------------------------------------------------------ dragging
     def _near(self, ev):
@@ -947,11 +1021,27 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.bwd = QtWidgets.QComboBox()
         for c in (self.fwd, self.bwd):
             c.addItem("auto")
-            c.currentIndexChanged.connect(self.redraw_all)
+            c.currentIndexChanged.connect(self._pair_changed)
+        swap = QtWidgets.QPushButton("swap")
+        swap.setToolTip("exchange forward and backward (inverts the sign of the asymmetry)")
+        swap.clicked.connect(self._swap_pair)
+        self.pair_lab = QtWidgets.QLabel("")
+        self.pair_lab.setStyleSheet("color: gray; font-size: 9pt")
 
         left = QtWidgets.QWidget()
         ll = QtWidgets.QVBoxLayout(left)
         ll.addWidget(open_btn)
+        pair_box = QtWidgets.QGroupBox("Asymmetry from histograms  A = (α f − b)/(α f + b)")
+        pl = QtWidgets.QGridLayout(pair_box)
+        pl.setContentsMargins(4, 2, 4, 2)
+        pl.addWidget(QtWidgets.QLabel("forward f"), 0, 0)
+        pl.addWidget(self.fwd, 0, 1)
+        pl.addWidget(QtWidgets.QLabel("backward b"), 0, 2)
+        pl.addWidget(self.bwd, 0, 3)
+        pl.addWidget(swap, 0, 4)
+        pl.addWidget(self.pair_lab, 1, 0, 1, 5)
+        pl.setColumnStretch(1, 1)
+        pl.setColumnStretch(3, 1)
         fr = QtWidgets.QHBoxLayout()
         fr.addWidget(QtWidgets.QLabel("folder"))
         fr.addWidget(self.folder_edit, 1)
@@ -974,15 +1064,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b2.addWidget(rm_btn)
         ll.addLayout(b2)
         ll.addWidget(hist_btn)
-        hp = QtWidgets.QFormLayout()
-        hp.addRow("forward (f)", self.fwd)
-        hp.addRow("backward (b)", self.bwd)
-        ll.addLayout(hp)
-        hint = QtWidgets.QLabel("A = (α f − b)/(α f + b); α = 1 shows the raw asymmetry.\n"
+        ll.insertWidget(1, pair_box)
+        hint = QtWidgets.QLabel("α = 1 shows the raw asymmetry.\n"
                                 "Double-click α to edit, the colour swatch to recolour,\n"
                                 "a run to inspect its histograms (* = modified t0/range/background).\n"
                                 "Drag .msr files onto the window to add them.")
         hint.setStyleSheet("color: gray; font-size: 9pt")
+        hint.setWordWrap(True)
         ll.addWidget(hint)
 
         # two plot panels
@@ -992,9 +1080,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         split.addWidget(left)
         for p in self.panels:
             split.addWidget(p)
-        split.setSizes([330, 650, 650])
         self.setCentralWidget(split)
-        self.resize(1700, 980)
+        fit_to_screen(self, 0.94, 0.90)
+        wtot = self.width()
+        split.setSizes([int(0.2 * wtot), int(0.4 * wtot), int(0.4 * wtot)])
         self.load_files(files)
 
     # ------------------------------------------------------------------------------------- helpers
@@ -1002,12 +1091,47 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(msg, 15000)
 
     def forward(self) -> Optional[str]:
+        if not hasattr(self, "fwd"):
+            return None
         t = self.fwd.currentText()
         return None if t == "auto" else t
 
     def backward(self) -> Optional[str]:
         t = self.bwd.currentText()
         return None if t == "auto" else t
+
+    def _pair_changed(self, *_):
+        self._update_pair_label()
+        self.redraw_all()
+        if self.hist_win is not None:
+            self.hist_win._update_info()
+
+    def _swap_pair(self):
+        f, b = self.forward(), self.backward()
+        if f is None and b is None:
+            pair = self._auto_pair()
+            if pair is None:
+                self.status("choose the histograms first")
+                return
+            f, b = pair
+        f = f or self._auto_pair()[0]
+        b = b or self._auto_pair()[1]
+        for c, v in ((self.fwd, b), (self.bwd, f)):
+            c.blockSignals(True)
+            c.setCurrentText(v)
+            c.blockSignals(False)
+        self._pair_changed()
+
+    def _auto_pair(self):
+        titles = [t for e in self.entries for t in e.run.hist_titles]
+        return next(((f, b) for f, b in DEFAULT_PAIRS if f in titles and b in titles), None)
+
+    def _update_pair_label(self):
+        auto = self._auto_pair()
+        f = self.forward() or (auto[0] if auto else "?")
+        b = self.backward() or (auto[1] if auto else "?")
+        self.pair_lab.setText(f"in use: f = {f}, b = {b}" + ("   (auto: TRIUMF default pair)" if
+                                                               self.forward() is None and self.backward() is None and auto else ""))
 
     def redraw_all(self, *_):
         for p in self.panels:
@@ -1088,6 +1212,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         auto = next(((f, b) for f, b in DEFAULT_PAIRS if f in titles and b in titles), None)
         self.fwd.setToolTip(f"auto = {auto[0]}" if auto else "auto: first default pair present")
         self.bwd.setToolTip(f"auto = {auto[1]}" if auto else "auto: first default pair present")
+        self._update_pair_label()
 
     def _refresh_limits(self):
         if not self.entries:
@@ -1217,6 +1342,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    rules = os.environ.get("QT_LOGGING_RULES", "")
+    if "qt.gui.icc" not in rules:   # Qt warns about some monitor colour profiles; harmless
+        os.environ["QT_LOGGING_RULES"] = ";".join(r for r in (rules, "qt.gui.icc=false") if r)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     w = ViewerWindow(argv)
     w.show()

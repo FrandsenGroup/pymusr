@@ -125,9 +125,10 @@ More complete scripts are in [`examples/`](examples):
 - **Overlays:** all checked runs are overlaid, with a vertical offset per panel (separately for the time and Fourier spectra) and optional normalisation of the spectra.
 - **Spectrum options:** the y range can be automatic or fixed, and the frequency axis can be in MHz or gauss. Apodization can be none, Gaussian or exponential, with time constant τ.
 - **α:** it is 1 by default (raw asymmetry). It can be set per run in the run table (double-click), or for several selected runs at once.
-- **Loading runs:** open files, drag them onto the window, or type run numbers (`25303, 25310-25315`) for a data folder. The histogram pair is chosen automatically (TRIUMF: f = Back, b = Forw) or by hand.
+- **Loading runs:** open files, drag them onto the window, or type run numbers (`25303, 25310-25315`) for a data folder. The histogram pair (forward f, backward b) is chosen at the top of the run pane: automatically (TRIUMF: f = Back, b = Forw) or from any histograms in the files, with a swap button.
 - **Saving:** the displayed data (binned asymmetry and spectra) can be exported to text, and figures saved from the toolbar.
 - **Histogram window** (double-click a run, or *Histograms…*): shows the raw counts of each histogram with t0, the good (usable) range and the background range.
+  - Zoom with the bin-range fields, the zoom buttons or the toolbar; choose a log or linear counts axis.
   - Drag the markers or type values. The changes are stored as per-run overrides (the files are not changed), and the asymmetry panels redraw at once.
   - The window reports the background level exactly as the asymmetry uses it (including shortening to whole RF periods), the time range the asymmetry pair uses, and the t0 difference between the two histograms.
   - Settings can be reset to the file values, or copied to the same histogram in the selected or all runs. Modified runs are marked `*` in the run table.

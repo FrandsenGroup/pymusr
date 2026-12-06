@@ -175,9 +175,26 @@ def test_gui_smoke(monkeypatch):
     # copy to all runs, then reset
     H._copy(True)
     assert w.entries[1].overrides["Back"]["good"] == (101, 3000)
+    # bin-range zoom fields, y-scale selector, and the fields following other zooms
+    H.xlo.setValue(50)
+    H.xhi.setValue(400)
+    assert tuple(np.round(H.ax.get_xlim(), 1)) == (49.5, 400.5)
+    H.yscale.setCurrentText("linear")
+    assert H.ax.get_yscale() == "linear" and H.ax.get_ylim()[0] == 0
+    H.yscale.setCurrentText("log")
+    assert H.ax.get_yscale() == "log"
+    H.ax.set_xlim(200, 900)                                    # e.g. the toolbar magnifier
+    assert (H.xlo.value(), H.xhi.value()) == (200, 900)
     H._reset(True)
     assert w.entries[0].overrides == {}
     left.redraw()
     assert np.allclose(left.last[0]["a"], a0)  # a 0.004-bin t0 change leaves the binned counts identical
     H.close()
+    # histogram pair: swapping f and b inverts the raw asymmetry
+    left.redraw()
+    a_fb = left.last[0]["a"].copy()
+    w._swap_pair()
+    assert (w.forward(), w.backward()) == ("Forw", "Back")
+    left.redraw()
+    assert np.allclose(left.last[0]["a"], -a_fb)
     w.close()
