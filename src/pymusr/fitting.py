@@ -11,7 +11,8 @@ applied through r = T_{alpha,beta}(A_model), so the data errors are pure countin
   also reported, with chi2, dof, p-value, AIC and BIC.
 * Models can be averaged over each time bin (``n_sub`` sub-samples per bin), which matters
   for fast relaxation in coarse bins and fast precession in fine bins (a 10 MHz cosine in
-  10 ns bins loses ~2% of its amplitude).
+  10 ns bins loses ~2% of its amplitude). Models with a ``binned(t, width, n_sub, **p)``
+  method (e.g. :func:`pymusr.models.oscillations`) supply their own, exact, bin average.
 """
 from __future__ import annotations
 
@@ -42,6 +43,8 @@ def _eval(model, t, width, p, n_sub):
     mp = {n: p[n] for n in model.params}
     if not n_sub or n_sub <= 1 or width is None:
         return model(t, **mp)
+    if getattr(model, "binned", None) is not None:      # exact / model-specific bin average
+        return model.binned(t, width, n_sub, **mp)
     off = (np.arange(n_sub) + 0.5) / n_sub - 0.5
     ts = np.maximum(t[:, None] + off[None, :] * width[:, None], 0.0)
     return model(ts.ravel(), **mp).reshape(ts.shape).mean(1)

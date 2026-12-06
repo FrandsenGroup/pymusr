@@ -8,12 +8,13 @@ Quick start::
     res = pm.fit_asymmetry(asym, pm.models.kubo_toyabe_gauss, alpha=pm.Param(0.95, fixed=True))
     print(res.report())
 """
-from . import models, selection, systematics, calibration
+from . import models, selection, systematics, calibration, linesearch
 from .asymmetry import Asymmetry, alpha_correct, alpha_transform, build_asymmetry, concat, estimate_alpha_from_counts
 from .constants import GAMMA_MU, GAMMA_MU_RAD, TAU_MU, field_to_freq, freq_to_field
 from .fitting import (FitResult, GlobalFitResult, Param, fit_asymmetry, fit_global, fit_multistart, fft_peaks,
                       fft_spectrum, phase_scan_fit, profile, profile_interval)
 from .io import read_run, read_mud
-from .run import Histogram, Run
+from .linesearch import LineSearch, LineSearchResult
+from .run import Histogram, Run, sum_runs
 
 __version__ = "0.1.1"

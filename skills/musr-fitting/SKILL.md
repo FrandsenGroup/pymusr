@@ -36,7 +36,8 @@ The package is `pymusr` (`pip install -e .` from its repository; `import pymusr 
 - **Rebinning:** sum the counts, then form the asymmetry. Averaging asymmetries is biased at low counts. Join fine early bins and coarse late bins with `pm.concat`.
 - **Bin averaging:** average the model over each bin (`n_sub=4–8`)
   - when relaxation is fast compared with the bin width;
-  - when precession is fast in fine bins (a 10 MHz cosine in 10 ns bins loses about 2%).
+  - when precession is fast in fine bins (a 10 MHz cosine in 10 ns bins loses about 2%). `oscillations` lines are averaged exactly (analytically) whenever `n_sub > 1`.
+- **Summing runs:** add histograms (`pm.sum_runs`), not asymmetries.
 - **t0:** the header t0 is a DAQ setting, typically known to about 1 bin.
   - χ² cannot pick t0 or the bin width, because shifting them changes the binned data themselves. Evaluate them as systematics by refitting (`pm.systematics.t0_variants`).
   - Start early-time fits 1–2 bins after t0 (for example t_min = 0.01 µs).
@@ -59,7 +60,9 @@ The package is `pymusr` (`pip install -e .` from its repository; `import pymusr 
 - **Searching:** free-phase cosine fits get stuck in local minima.
   - Search with φ = 0 as well as with φ free.
   - Use multiple starts: the previous temperature's frequencies, earlier fits, and FFT peaks of the residuals.
-  - Do backward elimination (drop each line in turn from the n-line fit) and forward addition.
+  - Do backward elimination (drop each line in turn from the n-line fit) and forward addition. `pm.LineSearch` automates both, together with the selection rule below.
+  - A common time offset (`oscillations(..., time_shift=True)`) absorbs a t0 error for all lines at once, instead of free per-line phases.
+  - Narrow, undamped lines at harmonics of the accelerator RF are suspect: check them with `pm.selection.flag_rf_lines` and against a paramagnetic or reference run.
 - **Number of lines:** use χ² tests (`pymusr.selection`), not 2σ amplitudes. A strongly damped line's amplitude correlates with the fast fraction, so its marginal error is large even when the line is clearly needed.
   - **First line:** the look-elsewhere correction applies. With 0.5–12 MHz in a 1.5 µs window there are about 23 trials, so p = 0.01/23 gives Δχ² > 18.0 for 3 parameters.
   - **Further lines:** Δχ² > 11.34 (p = 0.01, 3 parameters) when the line is dropped. Test against the best (n−1)-line fit seeded with each line dropped, because the remaining lines can migrate.
