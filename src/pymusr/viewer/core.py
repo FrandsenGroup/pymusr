@@ -3,9 +3,11 @@
 * :func:`binned_asymmetry`  - asymmetry of one run for a time window and bin width, optionally alpha-corrected
 * :func:`fourier_spectrum`  - amplitude spectrum of a (binned) asymmetry in a time window
 * :func:`parse_run_numbers`, :func:`find_run_files` - "25303, 25310-25315" -> files in a folder
+* :func:`apply_overrides`, :func:`histogram_info` - user changes of t0, good range and background per histogram
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 from dataclasses import dataclass
@@ -13,8 +15,8 @@ from typing import Dict, Iterable, List, Optional, Sequence
 
 import numpy as np
 
-from ..asymmetry import alpha_correct, build_asymmetry
-from ..constants import GAMMA_MU
+from ..asymmetry import alpha_correct, background_level, build_asymmetry
+from ..constants import GAMMA_MU, RF_PERIOD_NS
 
 APODIZATIONS = ("none", "gaussian", "exponential")
 
@@ -121,3 +123,38 @@ def find_run_files(folder: str, numbers: Iterable[int], extensions: Sequence[str
         if m and int(m.group(1)) in want:
             found.setdefault(int(m.group(1)), os.path.join(folder, name))
     return found
+
+
+OVERRIDE_KEYS = ("t0", "good", "bkg")
+
+
+def apply_overrides(run, overrides: Optional[Dict[str, dict]]):
+    """Copy of ``run`` with histogram settings replaced: ``{title: {"t0": float, "good": (first, last),
+    "bkg": (first, last)}}`` (0-based bins, inclusive ranges; any subset of keys). The file data are unchanged."""
+    if not overrides:
+        return run
+    hs = []
+    for h in run.histograms:
+        o = overrides.get(h.title) or {}
+        kw = {}
+        for k, v in o.items():
+            if k not in OVERRIDE_KEYS:
+                raise KeyError(f"unknown histogram setting '{k}' (use {OVERRIDE_KEYS})")
+            kw[k] = float(v) if k == "t0" else (None if v is None else (int(v[0]), int(v[1])))
+        hs.append(dataclasses.replace(h, **kw) if kw else h)
+    return dataclasses.replace(run, histograms=hs)
+
+
+def histogram_info(run, title: str, rf_period_ns="auto") -> dict:
+    """Numbers shown next to a histogram: t0 (bins and us), good range in us from t0, the background
+    estimate exactly as :func:`pymusr.build_asymmetry` makes it (including RF-period shortening)."""
+    h = run.hist(title)
+    ns = h.ns_per_bin
+    if rf_period_ns == "auto":
+        rf_period_ns = RF_PERIOD_NS.get((run.lab or "").upper())
+    mean, var, used = background_level(h.counts, h.bkg, ns, rf_period_ns)
+    us = lambda b: (b - h.t0) * ns * 1e-3
+    peak = int(np.argmax(h.counts))
+    return dict(t0=h.t0, t0_us=h.t0 * ns * 1e-3, ns_per_bin=ns, good=h.good, good_us=(us(h.good[0]), us(h.good[1])),
+                bkg=h.bkg, bkg_used=used, bkg_mean=mean, bkg_err=float(np.sqrt(var)), peak_bin=peak,
+                n_events=int(h.counts.sum()), rf_period_ns=rf_period_ns)

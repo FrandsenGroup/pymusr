@@ -103,6 +103,26 @@ def concat(*asyms: Asymmetry) -> Asymmetry:
                      cat("n1")[order], cat("n2")[order], a0.run, a0.hist_names, meta)
 
 
+def background_level(counts, bkg_range, ns_per_bin: float, rf_period_ns: Optional[float] = None):
+    """Background estimate from a range of raw bins, as used by :func:`build_asymmetry`.
+
+    Returns (mean counts per raw bin, variance of that mean, (first, last) bins actually used), or
+    (0, 0, None) without a valid range. With ``rf_period_ns`` the range is shortened to a whole number
+    of RF periods (from its first bin), so beam-correlated structure averages out.
+    """
+    if bkg_range is None or bkg_range[1] <= bkg_range[0]:
+        return 0.0, 0.0, None
+    b1, b2 = int(bkg_range[0]), int(bkg_range[1])
+    if rf_period_ns:
+        n_cyc = int((b2 - b1 + 1) * ns_per_bin / rf_period_ns)
+        if n_cyc >= 1:
+            b2 = b1 - 1 + int(round(n_cyc * rf_period_ns / ns_per_bin))
+    seg = np.asarray(counts, float)[b1:b2 + 1]
+    if len(seg) == 0:
+        return 0.0, 0.0, None
+    return float(seg.mean()), float(seg.mean() / len(seg)), (b1, b1 + len(seg) - 1)
+
+
 def _pair(run: Run, forward, backward):
     if forward and backward:
         return forward, backward
@@ -158,16 +178,8 @@ def build_asymmetry(run, forward: Optional[str] = None, backward: Optional[str] 
         rf_period_ns = RF_PERIOD_NS.get((run.lab or "").upper())
 
     def bkg(h, c, rng):
-        rng = rng if rng is not None else h.bkg
-        if rng is None or rng[1] <= rng[0]:
-            return 0.0, 0.0
-        b1, b2 = int(rng[0]), int(rng[1])
-        if rf_period_ns:
-            n_cyc = int((b2 - b1 + 1) * dt / rf_period_ns)
-            if n_cyc >= 1:
-                b2 = b1 - 1 + int(round(n_cyc * rf_period_ns / dt))
-        seg = c[b1:b2 + 1]
-        return seg.mean(), seg.mean() / len(seg)          # mean, variance of the mean
+        mean, var, _ = background_level(c, rng if rng is not None else h.bkg, dt, rf_period_ns)
+        return mean, var
 
     if bkg_values is not None:
         (bg1, vbg1), (bg2, vbg2) = (bkg_values[0], 0.0), (bkg_values[1], 0.0)

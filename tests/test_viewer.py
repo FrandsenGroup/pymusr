@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 import pymusr as pm
-from pymusr.viewer.core import binned_asymmetry, find_run_files, fourier_spectrum, parse_run_numbers
+from pymusr.viewer.core import (apply_overrides, binned_asymmetry, find_run_files, fourier_spectrum, histogram_info,
+                                parse_run_numbers)
 
 
 def _synthetic_run(a0=0.2, nu=5.0, lam=0.3, n0=2.0e4, ns=0.78125, nb=12000, seed=1, alpha=1.0):
@@ -17,8 +18,10 @@ def _synthetic_run(a0=0.2, nu=5.0, lam=0.3, n0=2.0e4, ns=0.78125, nb=12000, seed
     decay = np.where(t >= 0, np.exp(-np.clip(t, 0, None) / pm.TAU_MU), 0.0)
     f = rng.poisson(n0 * (1 + A) * decay / alpha)
     b = rng.poisson(n0 * (1 - A) * decay)
+    f, b = f + rng.poisson(5.0, nb), b + rng.poisson(5.0, nb)      # flat background of 5 counts/bin
     return pm.Run.from_arrays({"Back": f, "Forw": b}, ns, {"Back": t0, "Forw": t0},
-                              good={"Back": (101, nb - 1), "Forw": (101, nb - 1)}, run_number=1, temperature=5.0)
+                              good={"Back": (101, nb - 1), "Forw": (101, nb - 1)},
+                              bkg={"Back": (5, 90), "Forw": (5, 90)}, run_number=1, temperature=5.0)
 
 
 def test_binned_asymmetry_matches_build_asymmetry():
@@ -72,6 +75,35 @@ def test_parse_run_numbers_and_find_files(tmp_path):
     assert found[25310].endswith("025310.msr")
 
 
+def test_apply_overrides_matches_explicit_arguments():
+    run = _synthetic_run()
+    ov = {"Back": {"t0": 102.0, "bkg": (10, 80)}, "Forw": {"bkg": (10, 80)}}
+    mod = apply_overrides(run, ov)
+    assert run.hist("Back").t0 == 100.0 and mod.hist("Back").t0 == 102.0      # original untouched
+    a = pm.build_asymmetry(mod, bin_ns=10.0)
+    b = pm.build_asymmetry(run, bin_ns=10.0, t0=[102.0, 100.0], bkg_range=[[10, 80], [10, 80]])
+    assert np.allclose(a.t, b.t) and np.allclose(a.a, b.a) and np.allclose(a.da, b.da)
+    # a shorter good range shortens the asymmetry; bkg=None switches background subtraction off
+    short = pm.build_asymmetry(apply_overrides(run, {"Back": {"good": (101, 5000)}}), bin_ns=10.0)
+    assert short.t[-1] < 5000 * 0.78125e-3 - 100 * 0.78125e-3 + 0.011
+    nob = apply_overrides(run, {"Back": {"bkg": None}, "Forw": {"bkg": None}})
+    assert pm.build_asymmetry(nob, bin_ns=10.0).meta["bkg"] == (0.0, 0.0)
+    with pytest.raises(KeyError):
+        apply_overrides(run, {"Back": {"t_zero": 1}})
+
+
+def test_background_level_and_histogram_info():
+    run = _synthetic_run()
+    mean, var, used = pm.background_level(run.hist("Back").counts, (5, 90), 0.78125, rf_period_ns=43.37)
+    assert used == (5, 5 + int(round(1 * 43.37 / 0.78125)) - 1)               # one whole RF period
+    assert abs(mean - 5.0) < 1.0 and var > 0
+    assert pm.background_level(run.hist("Back").counts, None, 0.78125) == (0.0, 0.0, None)
+    info = histogram_info(run, "Back", rf_period_ns=None)
+    assert info["bkg_used"] == (5, 90) and abs(info["bkg_mean"] - 5.0) < 0.6
+    assert abs(info["good_us"][0] - 0.00078125) < 1e-9
+    assert pm.build_asymmetry(run, bin_ns=10.0, rf_period_ns=None).meta["bkg"][0] == pytest.approx(info["bkg_mean"])
+
+
 def test_gui_smoke(monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("matplotlib")
@@ -83,9 +115,10 @@ def test_gui_smoke(monkeypatch):
     w = A.ViewerWindow()
     # inject synthetic runs instead of files
     for i, alpha in enumerate((1.0, 0.95)):
-        e = A.RunEntry.__new__(A.RunEntry)
-        e.path, e.run, e.alpha, e.visible, e.color = f"synthetic{i}", _synthetic_run(seed=i), alpha, True, A.COLORS[i]
-        e.run.run_number = i + 1
+        r = _synthetic_run(seed=i)
+        r.run_number = i + 1
+        e = A.RunEntry.from_run(r, A.COLORS[i])
+        e.alpha = alpha
         w.entries.append(e)
     w._refresh_hist_choices()
     w._refresh_limits()
@@ -113,4 +146,38 @@ def test_gui_smoke(monkeypatch):
     # the slider and the text field stay in sync
     left.bin.slider.setValue(left.bin.slider.maximum())
     assert abs(left.bin.value() - 2000.0) < 1e-6
+    left.bin.setValue(5.0)
+    w.table.item(1, 0).setCheckState(A.Qt.CheckState.Checked)
+
+    # histogram window: a marker move is stored as an override and changes the asymmetry
+    w.table.selectRow(0)
+    w.open_histograms()
+    H = w.hist_win
+    assert H.entry is w.entries[0] and H.title == "Back"
+    left.redraw()
+    a0 = left.last[0]["a"].copy()
+    H.set_marker("t0", 103.4)                                  # snaps to a whole bin
+    assert w.entries[0].overrides == {"Back": {"t0": 103.0}}
+    assert w.table.item(0, 2).text() == "1*"
+    left.redraw()
+    assert not np.allclose(left.last[0]["a"][:20], a0[:20])
+    # editing another setting does not nudge t0 below display precision
+    w.entries[0].reset()
+    w.entries[0].run_file.histograms[0].t0 = 100.004
+    w.entries[0].reset()
+    H._load_values()
+    H.bkg1.setValue(80)
+    assert w.entries[0].overrides == {"Back": {"bkg": (5, 80)}}
+    # good range end moves the end of the asymmetry
+    H.good1.setValue(3000)
+    left.redraw(); right.redraw()
+    assert right.last[0]["t"][-1] < (3000 - 100) * 0.78125e-3 + 0.01
+    # copy to all runs, then reset
+    H._copy(True)
+    assert w.entries[1].overrides["Back"]["good"] == (101, 3000)
+    H._reset(True)
+    assert w.entries[0].overrides == {}
+    left.redraw()
+    assert np.allclose(left.last[0]["a"], a0)  # a 0.004-bin t0 change leaves the binned counts identical
+    H.close()
     w.close()

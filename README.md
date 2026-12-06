@@ -80,7 +80,7 @@ More complete scripts are in [`examples/`](examples):
 - `sum_runs([run1, run2, ...])` adds the histograms of runs taken under the same conditions.
 
 **Asymmetry (`pymusr.asymmetry`)**
-- `build_asymmetry`, `concat` (mixed binning), `alpha_transform` / `alpha_correct`, `estimate_alpha_from_counts`.
+- `build_asymmetry`, `concat` (mixed binning), `alpha_transform` / `alpha_correct`, `estimate_alpha_from_counts`, `background_level` (the background estimate `build_asymmetry` uses, with the bins actually used after RF-period shortening).
 
 **Models (`pymusr.models`)**: each model is `f(t, **params)` with `.params` and `.defaults`.
 - **Building blocks:** `model` decorator, `combine` (sums, with optional shared parameters such as a common phase), `multiply` (relaxation factors), `rename`.
@@ -127,7 +127,11 @@ More complete scripts are in [`examples/`](examples):
 - **α:** it is 1 by default (raw asymmetry). It can be set per run in the run table (double-click), or for several selected runs at once.
 - **Loading runs:** open files, drag them onto the window, or type run numbers (`25303, 25310-25315`) for a data folder. The histogram pair is chosen automatically (TRIUMF: f = Back, b = Forw) or by hand.
 - **Saving:** the displayed data (binned asymmetry and spectra) can be exported to text, and figures saved from the toolbar.
-- The computations (`binned_asymmetry`, `fourier_spectrum`) are in `pymusr.viewer.core` and work without Qt. The Fourier amplitude is normalised so that a line a·cos(2πνt) gives a peak of height ≈ a, independent of the bin width and window length.
+- **Histogram window** (double-click a run, or *Histograms…*): shows the raw counts of each histogram with t0, the good (usable) range and the background range.
+  - Drag the markers or type values. The changes are stored as per-run overrides (the files are not changed), and the asymmetry panels redraw at once.
+  - The window reports the background level exactly as the asymmetry uses it (including shortening to whole RF periods), the time range the asymmetry pair uses, and the t0 difference between the two histograms.
+  - Settings can be reset to the file values, or copied to the same histogram in the selected or all runs. Modified runs are marked `*` in the run table.
+- The computations (`binned_asymmetry`, `fourier_spectrum`, `apply_overrides`, `histogram_info`) are in `pymusr.viewer.core` and work without Qt. The Fourier amplitude is normalised so that a line a·cos(2πνt) gives a peak of height ≈ a, independent of the bin width and window length.
 
 **Systematics (`pymusr.systematics`)**
 - `refit_variants` refits families of variants (bin width, time window, α ± σ, t0 shifts via `t0_variants`). The largest change in each family is added in quadrature.
