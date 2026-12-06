@@ -1,5 +1,7 @@
 # pymusr
 
+[![tests](https://github.com/FrandsenGroup/pymusr/actions/workflows/tests.yml/badge.svg)](https://github.com/FrandsenGroup/pymusr/actions/workflows/tests.yml)
+
 Pure-Python reduction and fitting of muon spin rotation / relaxation (μSR) data.
 
 pymusr reads raw positron histograms, builds asymmetry spectra, and fits them with
