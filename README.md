@@ -126,6 +126,7 @@ More complete scripts are in [`examples/`](examples):
 - **Spectrum options:** the y range can be automatic or fixed, and the frequency axis can be in MHz or gauss. Apodization can be none, Gaussian or exponential, with time constant τ.
 - **α:** it is 1 by default (raw asymmetry). It can be set per run in the run table (double-click), or for several selected runs at once.
 - **Loading runs:** open files, drag them onto the window, or type run numbers (`25303, 25310-25315`) for a data folder. The histogram pair (forward f, backward b) is chosen at the top of the run pane: automatically (TRIUMF: f = Back, b = Forw) or from any histograms in the files, with a swap button.
+- **Layout:** the window opens sized to the screen it is on, and the panes can be resized with the splitters. The **View** menu hides or shows the run list (Ctrl+L) and either panel (Ctrl+1, Ctrl+2); Ctrl+0 refits the window to the screen. On small screens the window starts maximised, with the run list hidden if needed. The window size, position, pane sizes and visibility are remembered between sessions; a remembered layout that no longer fits the screen is replaced by the default.
 - **Saving:** the displayed data (binned asymmetry and spectra) can be exported to text, and figures saved from the toolbar.
 - **Histogram window** (double-click a run, or *Histograms…*): shows the raw counts of each histogram with t0, the good (usable) range and the background range.
   - Zoom with the bin-range fields, the zoom buttons or the toolbar; choose a log or linear counts axis.

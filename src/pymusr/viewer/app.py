@@ -425,6 +425,7 @@ def fit_to_screen(win, fx, fy):
     w, h = int(g.width() * fx), int(g.height() * fy)
     win.resize(w, h)
     win.move(g.x() + (g.width() - w) // 2, g.y() + (g.height() - h) // 2)
+    return g
 
 
 # ------------------------------------------------------------------------------------------ histogram window
@@ -971,9 +972,12 @@ class HistogramWindow(QtWidgets.QWidget):
 class ViewerWindow(QtWidgets.QMainWindow):
     COLS = ["show", "", "run", "T (K)", "B (G)", "α", "title"]
 
-    def __init__(self, files=()):
+    def __init__(self, files=(), remember=False):
+        """remember=True restores and saves the window size, pane sizes and visibility between sessions
+        (QSettings "pymusr/viewer"); ``pymusr-view`` uses it."""
         super().__init__()
         self.setWindowTitle("pymusr viewer")
+        self.remember = remember
         self.entries: List[RunEntry] = []
         self._n_loaded = 0
         self.folder = os.getcwd()
@@ -1003,6 +1007,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         add_btn = QtWidgets.QPushButton("Add")
         add_btn.clicked.connect(self.add_numbers)
         hist_btn = QtWidgets.QPushButton("Histograms… (t0, background, range)")
+        hist_btn.setMinimumWidth(10)
         hist_btn.clicked.connect(lambda: self.open_histograms())
         self.hist_win: Optional[HistogramWindow] = None
         alpha_btn = QtWidgets.QPushButton("Set α for selected…")
@@ -1053,22 +1058,18 @@ class ViewerWindow(QtWidgets.QMainWindow):
         nr.addWidget(add_btn)
         ll.addLayout(nr)
         ll.addWidget(self.table, 1)
-        b1 = QtWidgets.QHBoxLayout()
-        b1.addWidget(all_btn)
-        b1.addWidget(none_btn)
-        b1.addWidget(sort_t)
-        b1.addWidget(sort_n)
-        ll.addLayout(b1)
-        b2 = QtWidgets.QHBoxLayout()
-        b2.addWidget(alpha_btn)
-        b2.addWidget(rm_btn)
-        ll.addLayout(b2)
-        ll.addWidget(hist_btn)
+        bg = QtWidgets.QGridLayout()
+        for i, b in enumerate((all_btn, none_btn, sort_t, sort_n, alpha_btn, rm_btn)):
+            bg.addWidget(b, i // 2, i % 2)
+        bg.addWidget(hist_btn, 3, 0, 1, 2)
+        ll.addLayout(bg)
         ll.insertWidget(1, pair_box)
         hint = QtWidgets.QLabel("α = 1 shows the raw asymmetry.\n"
                                 "Double-click α to edit, the colour swatch to recolour,\n"
                                 "a run to inspect its histograms (* = modified t0/range/background).\n"
-                                "Drag .msr files onto the window to add them.")
+                                "Drag .msr files onto the window to add them. "
+                                "View menu: hide the run list or a panel (Ctrl+L, Ctrl+1, Ctrl+2); "
+                                "Ctrl+0 fits the window to the screen.")
         hint.setStyleSheet("color: gray; font-size: 9pt")
         hint.setWordWrap(True)
         ll.addWidget(hint)
@@ -1076,15 +1077,113 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # two plot panels
         self.panels = [PlotPanel(self, "Left panel", 0.0, 1.0, 2.0, 150.0, 2.0),
                        PlotPanel(self, "Right panel", 0.0, 8.0, 50.0, 5.0, 3.0)]
-        split = QtWidgets.QSplitter(Qt.Orientation.Horizontal)
+        self.run_pane = left
+        self.split = split = QtWidgets.QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
         for p in self.panels:
             split.addWidget(p)
+        split.setChildrenCollapsible(False)
         self.setCentralWidget(split)
-        fit_to_screen(self, 0.94, 0.90)
-        wtot = self.width()
-        split.setSizes([int(0.2 * wtot), int(0.4 * wtot), int(0.4 * wtot)])
+        self._build_menu()
+        if not (self.remember and self._restore_layout()):
+            self.fit_layout()
         self.load_files(files)
+
+    # ------------------------------------------------------------------------------------- layout
+    def _build_menu(self):
+        view = self.menuBar().addMenu("&View")
+        self.act_runs = view.addAction("Run list")
+        self.act_left = view.addAction("Left panel")
+        self.act_right = view.addAction("Right panel")
+        for a, key, w in ((self.act_runs, "Ctrl+L", self.run_pane), (self.act_left, "Ctrl+1", self.panels[0]),
+                          (self.act_right, "Ctrl+2", self.panels[1])):
+            a.setCheckable(True)
+            a.setChecked(True)
+            a.setShortcut(QtGui.QKeySequence(key))
+            a.toggled.connect(lambda on, w_=w: self._set_visible(w_, on))
+        view.addSeparator()
+        fit = view.addAction("Fit window to screen")
+        fit.setShortcut(QtGui.QKeySequence("Ctrl+0"))
+        fit.triggered.connect(self.fit_layout)
+
+    def _set_visible(self, widget, on):
+        # keep at least one plot panel
+        if not on and widget in self.panels and not any(p.isVisibleTo(self) for p in self.panels if p is not widget):
+            {self.panels[0]: self.act_left, self.panels[1]: self.act_right}[widget].setChecked(True)
+            self.status("at least one panel stays visible")
+            return
+        widget.setVisible(on)
+        if on and widget in self.panels:
+            widget.schedule()
+
+    def fit_layout(self):
+        """Show everything, size the window to the screen it is on and share the width between the panes.
+        On screens too small for the full layout the window is maximised and, if still needed, the run list
+        is hidden (View > Run list or Ctrl+L brings it back)."""
+        for a in (self.act_runs, self.act_left, self.act_right):
+            a.setChecked(True)
+        self.setWindowState(Qt.WindowState.WindowNoState)
+        self.split.updateGeometry()
+        self.layout().activate()                # apply the visibility changes before measuring
+        need = self.minimumSizeHint()
+        g = fit_to_screen(self, 0.94, 0.90)
+        if need.width() > int(0.94 * g.width()) or need.height() > int(0.90 * g.height()):
+            self.setWindowState(Qt.WindowState.WindowMaximized)
+            if need.width() > g.width():
+                self.act_runs.setChecked(False)
+                self.status("run list hidden to fit the screen: View > Run list (Ctrl+L) shows it")
+        w = max(self.width(), g.width() if self.isMaximized() else 0)
+        self.split.setSizes([int(0.22 * w), int(0.39 * w), int(0.39 * w)])
+
+    SETTINGS_FILE = None    # tests (or users) may point this at an .ini file instead of the system store
+
+    def _settings(self):
+        if self.SETTINGS_FILE:
+            return QtCore.QSettings(str(self.SETTINGS_FILE), QtCore.QSettings.Format.IniFormat)
+        return QtCore.QSettings("pymusr", "viewer")
+
+    def _restore_layout(self) -> bool:
+        """Restore size, position, pane sizes and visibility from the last session, clamped to the screen."""
+        st = self._settings()
+        size = st.value("size")
+        if size is None:
+            return False
+        # visibility first: the minimum window size depends on which panes are shown
+        for a, key in ((self.act_runs, "show_runs"), (self.act_left, "show_left"), (self.act_right, "show_right")):
+            a.setChecked(str(st.value(key, "true")).lower() == "true")
+        self.layout().activate()
+        pos = st.value("pos")
+        scr = (QtWidgets.QApplication.screenAt(pos) if pos is not None else None) or             QtWidgets.QApplication.primaryScreen()
+        g = scr.availableGeometry()
+        need = self.minimumSizeHint()
+        if need.width() > g.width() or need.height() > g.height():
+            return False                        # this layout does not fit the screen now: use the default
+        w, h = min(max(size.width(), need.width()), g.width()), min(max(size.height(), need.height()), g.height())
+        self.resize(w, h)
+        x = min(max(pos.x(), g.x()), g.x() + g.width() - w) if pos is not None else g.x() + (g.width() - w) // 2
+        y = min(max(pos.y(), g.y()), g.y() + g.height() - h) if pos is not None else g.y() + (g.height() - h) // 2
+        self.move(x, y)
+        sp = st.value("splitter")
+        if sp is not None:
+            self.split.restoreState(sp)
+        if str(st.value("maximized", "false")).lower() == "true":
+            self.setWindowState(Qt.WindowState.WindowMaximized)
+        return True
+
+    def closeEvent(self, ev):
+        if self.remember:
+            st = self._settings()
+            geo = self.normalGeometry() if self.isMaximized() else self.geometry()
+            st.setValue("size", geo.size())
+            st.setValue("pos", geo.topLeft())
+            st.setValue("maximized", self.isMaximized())
+            st.setValue("splitter", self.split.saveState())
+            st.setValue("show_runs", self.act_runs.isChecked())
+            st.setValue("show_left", self.act_left.isChecked())
+            st.setValue("show_right", self.act_right.isChecked())
+        if self.hist_win is not None:
+            self.hist_win.close()
+        super().closeEvent(ev)
 
     # ------------------------------------------------------------------------------------- helpers
     def status(self, msg):
@@ -1346,7 +1445,7 @@ def main(argv=None):
     if "qt.gui.icc" not in rules:   # Qt warns about some monitor colour profiles; harmless
         os.environ["QT_LOGGING_RULES"] = ";".join(r for r in (rules, "qt.gui.icc=false") if r)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
-    w = ViewerWindow(argv)
+    w = ViewerWindow(argv, remember=True)
     w.show()
 
     def excepthook(t, v, tb):  # keep the window alive on unexpected errors

@@ -198,3 +198,43 @@ def test_gui_smoke(monkeypatch):
     left.redraw()
     assert np.allclose(left.last[0]["a"], -a_fb)
     w.close()
+
+
+def test_gui_layout_view_menu_and_memory(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from pymusr.viewer import app as A
+    except ImportError as e:
+        pytest.skip(f"Qt not available: {e}")
+    qapp = A.QtWidgets.QApplication.instance() or A.QtWidgets.QApplication([])
+    A.ViewerWindow.SETTINGS_FILE = str(tmp_path / "viewer.ini")      # never touch the user's settings
+    try:
+        w = A.ViewerWindow(remember=True)
+        w.show()
+        qapp.processEvents()
+        # the window fits the screen it opens on (maximised, run list hidden, if the screen is small)
+        g = w.screen().availableGeometry()
+        assert w.frameGeometry().width() <= g.width() + 20 and w.frameGeometry().height() <= g.height() + 40
+        w.act_runs.setChecked(True)
+        w.act_left.setChecked(False)
+        assert not w.panels[0].isVisible() and w.panels[1].isVisible()
+        w.act_right.setChecked(False)                                  # the last panel cannot be hidden
+        assert w.panels[1].isVisible() and w.act_right.isChecked()
+        w.act_runs.setChecked(False)                                   # smallest layout: one panel only
+        w.setWindowState(A.Qt.WindowState.WindowNoState)
+        w.layout().activate()
+        need = w.minimumSizeHint()
+        if need.width() + 20 > g.width() or need.height() + 20 > g.height():
+            pytest.skip("test screen too small for the layout with the fonts available here")
+        target = (need.width() + 20, need.height() + 20)
+        w.resize(*target)
+        qapp.processEvents()
+        w.close()
+        w2 = A.ViewerWindow(remember=True)                             # layout restored from the settings file
+        assert not w2.act_left.isChecked() and not w2.act_runs.isChecked() and w2.act_right.isChecked()
+        assert (w2.width(), w2.height()) == target
+        w2.fit_layout()                                                # Ctrl+0 shows both panels again
+        assert w2.act_left.isChecked() and w2.act_right.isChecked()
+        w2.close()
+    finally:
+        A.ViewerWindow.SETTINGS_FILE = None
