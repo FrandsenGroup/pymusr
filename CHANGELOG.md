@@ -15,6 +15,8 @@
   thresholds with the look-elsewhere correction for every band-searched line, a plain threshold for lines
   tracked from neighbouring temperatures, per-line drop costs and an underdamping requirement.
 - `selection.rf_harmonics` and `selection.flag_rf_lines`: flag narrow lines at harmonics of the accelerator RF.
+- New interactive viewer `pymusr.viewer` (`pymusr-view` command; extra `pymusr[gui]`). It shows two panels side by side with asymmetry and Fourier spectra. Each panel has its own window and binning (sliders and text fields), overlays with vertical offsets, per-run α (default 1), run loading by number and data export. Its Qt-free core, `pymusr.viewer.core`, provides `binned_asymmetry`, `fourier_spectrum` (amplitude-normalised, with gaps allowed), `parse_run_numbers` and `find_run_files`.
+- README: fixed a broken line in the `LineSearch` example.
 
 ## 0.1.1 (2026-12-05)
 First release on PyPI (`pip install pymusr`). No changes to the analysis code.

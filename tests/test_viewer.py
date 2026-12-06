@@ -1,0 +1,116 @@
+"""Tests for the interactive viewer: the Qt-free computations, and a headless smoke test of the GUI."""
+import os
+
+import numpy as np
+import pytest
+
+import pymusr as pm
+from pymusr.viewer.core import binned_asymmetry, find_run_files, fourier_spectrum, parse_run_numbers
+
+
+def _synthetic_run(a0=0.2, nu=5.0, lam=0.3, n0=2.0e4, ns=0.78125, nb=12000, seed=1, alpha=1.0):
+    """Two histograms with f/b = (1 +/- A(t)) exp(-t/tau), A = a0 cos(2 pi nu t) exp(-lam t); f scaled by 1/alpha."""
+    rng = np.random.default_rng(seed)
+    t0 = 100.0
+    t = (np.arange(nb) - t0) * ns * 1e-3
+    A = a0 * np.cos(2 * np.pi * nu * t) * np.exp(-lam * np.clip(t, 0, None))
+    decay = np.where(t >= 0, np.exp(-np.clip(t, 0, None) / pm.TAU_MU), 0.0)
+    f = rng.poisson(n0 * (1 + A) * decay / alpha)
+    b = rng.poisson(n0 * (1 - A) * decay)
+    return pm.Run.from_arrays({"Back": f, "Forw": b}, ns, {"Back": t0, "Forw": t0},
+                              good={"Back": (101, nb - 1), "Forw": (101, nb - 1)}, run_number=1, temperature=5.0)
+
+
+def test_binned_asymmetry_matches_build_asymmetry():
+    run = _synthetic_run()
+    s = binned_asymmetry(run, 10.0, 0.0, 4.0)
+    raw = pm.build_asymmetry(run, bin_ns=10.0, t_min=0.0, t_max=4.0)
+    assert np.allclose(s.a, raw.a) and np.allclose(s.da, raw.da)
+    assert abs(s.bin_ns - 13 * 0.78125) < 1e-9          # rounded to a whole number of raw bins
+
+
+def test_alpha_correction_recovers_signal():
+    run = _synthetic_run(alpha=0.9, n0=2e5)
+    raw = binned_asymmetry(run, 20.0, 0.0, 2.0)
+    cor = binned_asymmetry(run, 20.0, 0.0, 2.0, alpha=0.9)
+    a, da = pm.alpha_correct(raw.a, 0.9, raw.da)
+    assert np.allclose(cor.a, a) and np.allclose(cor.da, da)
+    assert abs(np.mean(cor.a)) < 0.01 < abs(np.mean(raw.a))    # alpha = 0.9 shifts the raw baseline
+
+
+@pytest.mark.parametrize("apod", ["none", "gaussian", "exponential"])
+def test_fourier_peak_position_and_height(apod):
+    t = np.arange(0.0, 8.0, 0.01)
+    a = 0.1 * np.cos(2 * np.pi * 3.0 * t)
+    f, amp = fourier_spectrum(t, a, apodization=apod, tau=2.0)
+    k = np.argmax(amp)
+    assert abs(f[k] - 3.0) < 0.05
+    assert abs(amp[k] - 0.1) < 0.01                       # normalised to the line amplitude
+
+
+def test_fourier_window_gaps_and_bin_independence():
+    t = np.arange(0.0, 4.0, 0.005)
+    a = 0.05 * np.cos(2 * np.pi * 12.0 * t)
+    f1, s1 = fourier_spectrum(t, a, apodization="none", t_min=0.5, t_max=3.5)
+    keep = np.ones_like(t, bool)
+    keep[::17] = False                                    # missing bins (e.g. zero counts)
+    f2, s2 = fourier_spectrum(t[keep], a[keep], apodization="none", t_min=0.5, t_max=3.5)
+    f3, s3 = fourier_spectrum(t[::4], a[::4], apodization="none", t_min=0.5, t_max=3.5)
+    for f, s in ((f1, s1), (f2, s2), (f3, s3)):
+        assert abs(f[np.argmax(s)] - 12.0) < 0.1 and abs(s.max() - 0.05) < 0.006
+
+
+def test_parse_run_numbers_and_find_files(tmp_path):
+    assert parse_run_numbers("25303, 25310-25312 25320;25321") == [25303, 25310, 25311, 25312, 25320, 25321]
+    assert parse_run_numbers("12:10") == [10, 11, 12]
+    with pytest.raises(ValueError):
+        parse_run_numbers("25303, abc")
+    for n in ("025303.msr", "025310.msr", "025310.txt", "notes.msr"):
+        (tmp_path / n).write_text("")
+    found = find_run_files(str(tmp_path), [25303, 25310, 25399])
+    assert sorted(found) == [25303, 25310]
+    assert found[25310].endswith("025310.msr")
+
+
+def test_gui_smoke(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("matplotlib")
+    try:
+        from pymusr.viewer import app as A
+    except ImportError as e:   # no Qt binding installed
+        pytest.skip(f"Qt not available: {e}")
+    qapp = A.QtWidgets.QApplication.instance() or A.QtWidgets.QApplication([])
+    w = A.ViewerWindow()
+    # inject synthetic runs instead of files
+    for i, alpha in enumerate((1.0, 0.95)):
+        e = A.RunEntry.__new__(A.RunEntry)
+        e.path, e.run, e.alpha, e.visible, e.color = f"synthetic{i}", _synthetic_run(seed=i), alpha, True, A.COLORS[i]
+        e.run.run_number = i + 1
+        w.entries.append(e)
+    w._refresh_hist_choices()
+    w._refresh_limits()
+    w.rebuild_table()
+    left, right = w.panels
+    left.tmin.setValue(0.0)
+    left.tmax.setValue(2.0)
+    left.bin.setValue(5.0)
+    left.offset.setValue(0.1)
+    left.foffset.setValue(0.02)
+    for p in w.panels:
+        p.redraw()
+    assert len(left.last) == 2 and len(right.last) == 2
+    f, amp = left.last[0]["f"], left.last[0]["amp"]
+    assert abs(f[np.argmax(amp)] - 5.0) < 0.3
+    # time axis carries the vertical offset; the exported data do not
+    lines = left.fig.axes[1].get_lines()
+    assert np.allclose(lines[0].get_ydata(), left.last[0]["amp"])
+    assert np.allclose(lines[1].get_ydata(), left.last[1]["amp"] + 0.02)
+    # unchecking a run removes it from both panels
+    w.table.item(1, 0).setCheckState(A.Qt.CheckState.Unchecked)
+    for p in w.panels:
+        p.redraw()
+    assert len(left.last) == 1 and len(right.last) == 1
+    # the slider and the text field stay in sync
+    left.bin.slider.setValue(left.bin.slider.maximum())
+    assert abs(left.bin.value() - 2000.0) < 1e-6
+    w.close()

@@ -17,6 +17,7 @@ for the detector balance α and β, so parameters can be compared directly with 
 ```bash
 pip install git+https://github.com/FrandsenGroup/pymusr.git           # library
 pip install "pymusr[plot] @ git+https://github.com/FrandsenGroup/pymusr.git"   # with plotting
+pip install "pymusr[gui] @ git+https://github.com/FrandsenGroup/pymusr.git"    # with the interactive viewer
 # development
 git clone https://github.com/FrandsenGroup/pymusr.git && cd pymusr && pip install -e ".[dev]"
 ```
@@ -117,6 +118,16 @@ More complete scripts are in [`examples/`](examples):
   print(res.n, res.lines, *res.notes, sep="
 ")
   ```
+
+**Interactive viewer (`pymusr.viewer`)**
+- `pymusr-view [files...]` (or `python -m pymusr.viewer`) opens a Qt window in the spirit of the BEAMS plotting panel. It needs `pip install "pymusr[gui]"` (PySide6 and matplotlib; PyQt6 also works).
+- **Two panels side by side**, each with the asymmetry on top and its Fourier amplitude spectrum below. Each panel has its own time window and bin width, set by sliders or by typing (the bin is rounded to a whole number of raw bins, and the actual width is shown).
+- **Overlays:** all checked runs are overlaid, with a vertical offset per panel (separately for the time and Fourier spectra) and optional normalisation of the spectra.
+- **Spectrum options:** the y range can be automatic or fixed, and the frequency axis can be in MHz or gauss. Apodization can be none, Gaussian or exponential, with time constant τ.
+- **α:** it is 1 by default (raw asymmetry). It can be set per run in the run table (double-click), or for several selected runs at once.
+- **Loading runs:** open files, drag them onto the window, or type run numbers (`25303, 25310-25315`) for a data folder. The histogram pair is chosen automatically (TRIUMF: f = Back, b = Forw) or by hand.
+- **Saving:** the displayed data (binned asymmetry and spectra) can be exported to text, and figures saved from the toolbar.
+- The computations (`binned_asymmetry`, `fourier_spectrum`) are in `pymusr.viewer.core` and work without Qt. The Fourier amplitude is normalised so that a line a·cos(2πνt) gives a peak of height ≈ a, independent of the bin width and window length.
 
 **Systematics (`pymusr.systematics`)**
 - `refit_variants` refits families of variants (bin width, time window, α ± σ, t0 shifts via `t0_variants`). The largest change in each family is added in quadrature.
