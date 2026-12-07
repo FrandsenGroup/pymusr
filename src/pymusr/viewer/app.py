@@ -59,7 +59,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         browse.setMaximumWidth(28)
         browse.clicked.connect(self._browse_folder)
         self.numbers_edit = QtWidgets.QLineEdit()
-        self.numbers_edit.setPlaceholderText("e.g. 25303, 25310-25315")
+        self.numbers_edit.setPlaceholderText("e.g. 12303, 12310-12315")
         self.numbers_edit.returnPressed.connect(self.add_numbers)
         add_btn = QtWidgets.QPushButton("Add")
         add_btn.clicked.connect(self.add_numbers)

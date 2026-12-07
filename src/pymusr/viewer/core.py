@@ -69,7 +69,7 @@ def freq_axis(f, unit: str):
 
 # ------------------------------------------------------------------------------------------- run files
 def parse_run_numbers(text: str) -> List[int]:
-    """'25303, 25310-25312 25320' -> [25303, 25310, 25311, 25312, 25320]."""
+    """'12303, 12310-12312 12320' -> [12303, 12310, 12311, 12312, 12320]."""
     out: List[int] = []
     for tok in re.split(r"[,\s;]+", text.strip()):
         if not tok:
@@ -86,7 +86,7 @@ def parse_run_numbers(text: str) -> List[int]:
 
 
 def find_run_files(folder: str, numbers: Iterable[int], extensions: Sequence[str] = (".msr",)) -> Dict[int, str]:
-    """Map run numbers to files in ``folder`` whose name is the (zero-padded) run number, e.g. 025303.msr."""
+    """Map run numbers to files in ``folder`` whose name is the (zero-padded) run number, e.g. 012303.msr."""
     want = set(int(n) for n in numbers)
     found: Dict[int, str] = {}
     for name in sorted(os.listdir(folder)):

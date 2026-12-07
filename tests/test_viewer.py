@@ -54,15 +54,15 @@ def test_fourier_window_gaps_and_bin_independence():
 
 
 def test_parse_run_numbers_and_find_files(tmp_path):
-    assert parse_run_numbers("25303, 25310-25312 25320;25321") == [25303, 25310, 25311, 25312, 25320, 25321]
+    assert parse_run_numbers("12303, 12310-12312 12320;12321") == [12303, 12310, 12311, 12312, 12320, 12321]
     assert parse_run_numbers("12:10") == [10, 11, 12]
     with pytest.raises(ValueError):
-        parse_run_numbers("25303, abc")
-    for n in ("025303.msr", "025310.msr", "025310.txt", "notes.msr"):
+        parse_run_numbers("12303, abc")
+    for n in ("012303.msr", "012310.msr", "012310.txt", "notes.msr"):
         (tmp_path / n).write_text("")
-    found = find_run_files(str(tmp_path), [25303, 25310, 25399])
-    assert sorted(found) == [25303, 25310]
-    assert found[25310].endswith("025310.msr")
+    found = find_run_files(str(tmp_path), [12303, 12310, 12399])
+    assert sorted(found) == [12303, 12310]
+    assert found[12310].endswith("012310.msr")
 
 
 def test_apply_overrides_matches_explicit_arguments():
