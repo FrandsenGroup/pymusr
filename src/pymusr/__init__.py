@@ -19,4 +19,4 @@ from .linesearch import LineSearch, LineSearchResult
 from .run import Histogram, Run, check_histogram_settings, sum_runs, with_histogram_settings
 from .spectra import IntegratedAsymmetry, fourier_spectrum, integrate_asymmetry, integrated_asymmetry_scan
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
