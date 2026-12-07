@@ -35,7 +35,8 @@ def main(argv=None):
     try:
         from . import app
     except ImportError as ex:
-        print(QT_MISSING.format(err=ex), file=sys.stderr)
+        hint = diagnostics.qt_import_hint(ex)
+        print(QT_MISSING.format(err=ex) + ("\n\n" + hint if hint else ""), file=sys.stderr)
         return 1
     if args.reset_layout:
         app.ViewerWindow.clear_settings()

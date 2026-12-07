@@ -46,6 +46,38 @@ def shadowing_warnings():
     return out
 
 
+def conda_qt_conflict(prefix=None, base_prefix=None, platform_name=None):
+    """Message if this is a venv made from a conda Python whose environment has conda's own Qt, else None.
+
+    Such a conda Python also loads DLLs from its environment's Library/bin, so pip's PySide6 or PyQt6 in the
+    venv picks up conda's Qt libraries and fails with "DLL load failed ... procedure could not be found"."""
+    prefix = sys.prefix if prefix is None else prefix
+    base_prefix = sys.base_prefix if base_prefix is None else base_prefix
+    platform_name = os.name if platform_name is None else platform_name
+    if platform_name != "nt" or os.path.normcase(prefix) == os.path.normcase(base_prefix):
+        return None
+    qt = os.path.join(base_prefix, "Library", "bin", "Qt6Core.dll")
+    if not os.path.exists(qt):
+        return None
+    return (f"This is a venv made from the conda Python in {base_prefix}, whose environment has conda's own Qt "
+            f"({qt}). Windows loads those libraries instead of the ones that come with pip's PySide6/PyQt6, "
+            "so Qt fails to load. Fix: use a conda environment instead of a venv:\n"
+            "    conda create -n pymusr python=3.12\n    conda activate pymusr\n    pip install \"pymusr[gui]\"\n"
+            "or make the venv from a Python without Qt (for example from python.org).")
+
+
+def qt_import_hint(err, platform_name=None) -> str:
+    """Advice for a failed Qt import (empty if there is nothing specific to say)."""
+    conflict = conda_qt_conflict()
+    if conflict:
+        return conflict
+    if (os.name if platform_name is None else platform_name) == "nt" and "DLL load failed" in str(err):
+        return ("'DLL load failed' means Qt's libraries were found but could not be loaded, usually because "
+                "another program's Qt DLLs (on PATH, or of a conda environment) were loaded instead. Install "
+                "pymusr in a fresh conda environment or venv, and check PATH for other Qt installations.")
+    return ""
+
+
 def environment_report() -> str:
     import pymusr
     lines = [
@@ -70,6 +102,9 @@ def environment_report() -> str:
         lines.append(f"Qt in use   {QT_API}, Qt {QtCore.qVersion()}")
     except Exception as ex:  # noqa: BLE001
         lines.append(f"Qt in use   none ({type(ex).__name__}: {ex})")
+        hint = qt_import_hint(ex)
+        if hint:
+            lines.append("WARNING     " + hint.replace("\n", "\n            "))
     for k in ("QT_API", "QT_QPA_PLATFORM", "MPLBACKEND", "PYTHONPATH", "PYTHONNOUSERSITE"):
         if os.environ.get(k):
             lines.append(f"env {k} = {os.environ[k]}")

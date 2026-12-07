@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 (2026-12-06)
+- Viewer: `pymusr-view --check` and `pymusr-view` recognise a common Windows failure and say how to fix it: a venv
+  made from a conda Python whose environment contains conda's own Qt loads that Qt instead of the one in pip's
+  PySide6/PyQt6 ("DLL load failed ... procedure could not be found"). Other "DLL load failed" errors get a
+  general hint. New helpers `viewer.diagnostics.conda_qt_conflict` and `qt_import_hint`.
+- README: install from PyPI (`pip install "pymusr[gui]"`), and a note on installing with conda on Windows.
+
 ## 0.2.0 (2026-12-06)
 New: interactive viewer `pymusr-view` (`pip install "pymusr[gui]"`), `pymusr.spectra` (Fourier spectrum, integrated
 asymmetry), automated ZF line search (`pymusr.linesearch`), `sum_runs` and exact bin averaging of precession lines.
