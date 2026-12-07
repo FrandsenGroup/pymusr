@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+- `sum_runs(runs)`: add the histograms of several runs (checks binning, t0 and good ranges; event-weighted
+  temperature; `meta["summed_runs"]`).
+- `models.oscillations(..., time_shift=True)`: one time offset `dt` common to all lines (absorbs a t0 error
+  without per-line phases).
+- Exact bin averaging of precession lines: models may provide `binned(t, width, n_sub, **p)`, which the fitter
+  uses when `n_sub > 1`. `oscillations` averages cosine lines with exponential damping analytically, so fast
+  lines in coarse bins are no longer distorted by sub-sampling (a 100 MHz line in 1.5625 ns bins with
+  `n_sub=2` was off by ~1% of its amplitude); Bessel and Gaussian-damped lines and the baseline are still
+  sub-sampled.
+- New module `pymusr.linesearch` (`LineSearch`, `LineSearchResult`): automated search for ZF precession lines
+  (forward addition from residual-spectrum peaks and seeds, backward refinement) and selection by chi2
+  thresholds with the look-elsewhere correction for every band-searched line, a plain threshold for lines
+  tracked from neighbouring temperatures, per-line drop costs and an underdamping requirement.
+- `selection.rf_harmonics` and `selection.flag_rf_lines`: flag narrow lines at harmonics of the accelerator RF.
+
 ## 0.1.1 (2026-12-05)
 First release on PyPI (`pip install pymusr`). No changes to the analysis code.
 - Tested on Python 3.9-3.14 on Linux, Windows and macOS (GitHub Actions).

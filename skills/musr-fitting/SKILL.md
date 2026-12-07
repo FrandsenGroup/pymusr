@@ -36,16 +36,21 @@ The package is `pymusr` (`pip install -e .` from its repository; `import pymusr 
 - **Rebinning:** sum the counts, then form the asymmetry. Averaging asymmetries is biased at low counts. Join fine early bins and coarse late bins with `pm.concat`.
 - **Bin averaging:** average the model over each bin (`n_sub=4–8`)
   - when relaxation is fast compared with the bin width;
-  - when precession is fast in fine bins (a 10 MHz cosine in 10 ns bins loses about 2%).
+  - when precession is fast in fine bins (a 10 MHz cosine in 10 ns bins loses about 2%). `oscillations` lines are averaged exactly (analytically) whenever `n_sub > 1`.
+- **Summing runs:** add histograms (`pm.sum_runs`), not asymmetries.
 - **t0:** the header t0 is a DAQ setting, typically known to about 1 bin.
   - χ² cannot pick t0 or the bin width, because shifting them changes the binned data themselves. Evaluate them as systematics by refitting (`pm.systematics.t0_variants`).
   - Start early-time fits 1–2 bins after t0 (for example t_min = 0.01 µs).
+  - Look at the raw counts around t0 in both histograms: a detector veto or dead window can depress one histogram for several ns after t0 (seen as an asymmetry spike), and the header t0 of one histogram can be off by a few bins. Start at the header good bin and override a wrong t0 explicitly.
 
 ## 2. Calibration
 
 - **Calibrate α and A_tot with a weak TF (20–50 G)** in a phase where the whole signal precesses: the paramagnetic phase, or a reference sample (`pm.calibration.calibrate_alpha_wtf`).
 - **α changes with the LF field** (the positron trajectories change). Calibrate it at every LF field, for example with paramagnetic LF runs fitted globally with A_tot shared and α per field. Then pick it with `alpha_for_field`.
 - **Fix α in ZF and LF fits:** it is degenerate with any non-relaxing amplitude. Fix A_tot as well when the signal has components that dephase within the dead time or the first bin.
+- **α drifts during a multi-day experiment** (changes of ~1% between days have been seen). Calibrate it per epoch from wTF runs interspersed in the temperature scans, and carry ±σ_α as a systematic.
+- **A_tot can depend on temperature even in the paramagnetic phase** (an ~10% gradual loss between room temperature and ~50 K has been seen). Normalize volume fractions to a reference measured close to the temperatures of interest, and record the discrepancy.
+- **Transferring α(B_L) to fields measured only near a transition:** do not fix A_tot there, because an LF-induced loss of signal masquerades as a shift of α. Instead fix α at the fields calibrated elsewhere, share A_tot among the LF runs at that temperature, and fit α only at the new field. Quote the spread between the hypotheses as a systematic. At large LF (3–4 kG at LAMPF), α can fall by tens of percent.
 - **Early fast relaxation:** an early relaxation in the paramagnetic phase can come from the instrument (an efficiency transient after t0) or from the sample (short-range correlations, a fast-relaxing fraction).
   - Test it: does it grow on approaching T_N? Does it decouple in LF? Is there a reference (Ag) run?
   - The user decides the interpretation. Do not silently add an instrumental term.
@@ -59,10 +64,15 @@ The package is `pymusr` (`pip install -e .` from its repository; `import pymusr 
 - **Searching:** free-phase cosine fits get stuck in local minima.
   - Search with φ = 0 as well as with φ free.
   - Use multiple starts: the previous temperature's frequencies, earlier fits, and FFT peaks of the residuals.
-  - Do backward elimination (drop each line in turn from the n-line fit) and forward addition.
+  - Do backward elimination (drop each line in turn from the n-line fit) and forward addition. `pm.LineSearch` automates both, together with the selection rule below.
+  - A common time offset (`oscillations(..., time_shift=True)`) absorbs a t0 error for all lines at once, instead of free per-line phases.
+  - Narrow, undamped lines at harmonics of the accelerator RF are suspect: check them with `pm.selection.flag_rf_lines` and against a paramagnetic or reference run.
 - **Number of lines:** use χ² tests (`pymusr.selection`), not 2σ amplitudes. A strongly damped line's amplitude correlates with the fast fraction, so its marginal error is large even when the line is clearly needed.
   - **First line:** the look-elsewhere correction applies. With 0.5–12 MHz in a 1.5 µs window there are about 23 trials, so p = 0.01/23 gives Δχ² > 18.0 for 3 parameters.
-  - **Further lines:** Δχ² > 11.34 (p = 0.01, 3 parameters) when the line is dropped. Test against the best (n−1)-line fit seeded with each line dropped, because the remaining lines can migrate.
+  - **Further lines found by a band search:** apply the same look-elsewhere threshold. A second or third line found by scanning the band has as many chances to match noise as the first; with only 11.34 for further lines, narrow artifacts get accepted.
+  - **Lines tracked from a neighbouring temperature** (within ~15% in frequency): Δχ² > 11.34 (p = 0.01, 3 parameters). Test every line against the best (n−1)-line fit seeded with that line dropped, because the remaining lines can migrate. `pm.LineSearch` implements these rules.
+  - **Seed a temperature scan from both sides of a transition.** A scan seeded only from the low-T side can miss a line that the tracked threshold would accept when seeded from the other side.
+  - **Track against the branch, not only the neighbour.** Where temperature steps are coarse or a branch moves quickly (near T_N, or across a second transition), a line can shift by more than the ~15% window between measured points. It then counts as "new" in both scan directions. Fit ν(T) of the branch where it is well determined. Test the line at the extrapolated frequency (tracked threshold, and all drop costs). Profile its amplitude with ν and λ fixed to get an upper limit when it is not detected.
   - **Each line must also** have a determined frequency (Δν/ν < 10%, or a closed profile interval), not sit at a bound, and be underdamped (ν ≥ ~0.4 λ).
   - **Exact thresholds:** if needed, fit simulated null spectra.
 - **Frequency errors:** for heavily damped lines the covariance error is inflated by the ν–φ correlation. Use the profile-χ² interval (`pm.profile`, `pm.profile_interval`).
@@ -71,6 +81,8 @@ The package is `pymusr` (`pip install -e .` from its repository; `import pymusr 
   - If it moves far from 0 (> ~40°), the field distribution is broad and skewed: use J0(2πν_max t) (`oscillations(n, "bessel")`), the powder line shape for a sinusoidally modulated (incommensurate) field. Here ν_max is the *edge* of the distribution, so mark it differently from cosine frequencies in ν(T) plots.
   - Report Δχ² against φ = 0 and against a free phase.
 - **Wipe-out of oscillations:** check whether the signal fraction is lost (too fast to resolve, i.e. large fields or broad distributions) or redistributed into relaxing components.
+- **Fake lines in the paramagnetic phase:** a non-exponential early relaxation can produce one heavily damped low-frequency "line" (λ comparable to 2πν) that passes the χ² thresholds. Accept ZF lines above the ordering temperature only if wTF shows a static volume fraction.
+- **Branch ratios:** follow the ratios of frequencies of different lines vs T. Constant ratios mean one order parameter seen at several sites; changing ratios mean a T-dependent structure or overlapping sites. Fit ν(T) per branch before sharing T_N and β.
 
 ## 4. Longitudinal field
 
@@ -85,6 +97,8 @@ The package is `pymusr` (`pip install -e .` from its repository; `import pymusr 
   - **Fast-fluctuation (Redfield)** limit: λ(B) = 2Δ²ν/(ν² + γ²B²). Fit λ against B_L for ν and the fluctuating field Δ/γ. A rate that barely decouples by 1 kG means ν ≳ 10⁸ s⁻¹.
   - **Field-independent tail relaxation:** not slow fluctuation of the whole local field. It comes from a fast, small-amplitude process, or from static inhomogeneity.
 - **Calibration entanglement:** if α_LF was calibrated on the same runs, the slow-part parameters at that temperature are partly tied to the calibration. Say so.
+- **Two fluctuation channels:** if λ(B_L) drops quickly at low field and then flattens, fit a Redfield term plus a field-independent constant: fast exchange fluctuations (constant) plus a slow component (Redfield ν, Δ). A single Redfield term then fails badly.
+- **Field-induced static magnetism:** compare the amplitude visible after the first ~30 ns in a fixed LF with the ZF value vs T. An LF-only loss above T_N shows field-induced quasi-static fields (e.g. field-stabilised FM clusters).
 
 ## 5. Errors and reporting
 
@@ -92,6 +106,8 @@ The package is `pymusr` (`pip install -e .` from its repository; `import pymusr 
   - **Systematic:** the largest change within each family of refits, added in quadrature over families (`pm.systematics.refit_variants`). Typical families: bin width (half and double), t_min (later start), α ± 1σ, t0 shifts.
 - Check χ²_r per run and per field in global fits, look at the residuals, and flag parameters at bounds.
 - Compare nested models with Δχ² (and AIC/BIC for non-nested ones). State the Δχ² in the write-up.
+- **"Same spectrum?" tests between runs** (field history, reproducibility): fit them jointly with the parameters of interest shared, but keep amplitudes that are degenerate with α (the non-relaxing tail) per run. Otherwise small α differences between epochs give huge, spurious Δχ². Start the joint fit from each run's own best fit.
+- Low-statistics runs analysed without seeds can lose lines (n drops), a selection artifact rather than physics. Check against a template fit with the line shapes fixed.
 - **Plots:** data with error bars, the model averaged over the bins, residuals. Use distinct symbols for different line shapes or model classes. Show runs with known problems (such as temperature drift) faded rather than silently dropped.
 
 ## 6. Interpreting

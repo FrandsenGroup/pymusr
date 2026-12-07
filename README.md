@@ -76,6 +76,7 @@ More complete scripts are in [`examples/`](examples):
 **Reading data (`pymusr.io`, `pymusr.run`)**
 - `read_run(path)` dispatches on the file extension. TRIUMF MUD (`.msr`) is implemented in pure Python, including packed histograms, VAX doubles and independent variables (magnet currents, temperatures) in `run.meta["ind_vars"]`.
 - `Run.from_arrays(...)` builds a run from any histograms, so data from other facilities can be used now. Readers for PSI and ISIS formats would be welcome contributions.
+- `sum_runs([run1, run2, ...])` adds the histograms of runs taken under the same conditions.
 
 **Asymmetry (`pymusr.asymmetry`)**
 - `build_asymmetry`, `concat` (mixed binning), `alpha_transform` / `alpha_correct`, `estimate_alpha_from_counts`.
@@ -87,7 +88,7 @@ More complete scripts are in [`examples/`](examples):
   - relaxation: `exponential`, `gaussian`, `stretched_exp`, plus dimensionless `*_relax` factors and `constant`;
   - static `kubo_toyabe_gauss` and `kubo_toyabe_lorentz`;
   - ordered powders: `powder_order` (cosine) and `powder_order_bessel` (incommensurate);
-  - `oscillations(n, shape="cos0"|"cos"|"bessel", baseline=...)`, n precession lines plus any baseline.
+  - `oscillations(n, shape="cos0"|"cos"|"bessel", baseline=..., time_shift=False)`, n precession lines plus any baseline, optionally with one common time offset `dt`. Cosine lines are averaged over each bin exactly when `n_sub > 1`.
 - **LF and dynamics:**
   - `lf_kt_static` / `kubo_toyabe_lf`: static Gaussian Kubo–Toyabe in a longitudinal field, in closed form (Hayano et al., PRB 20, 850 (1979)), evaluated stably with the Faddeeva function.
   - `static_powder`, `p_inf`, `PowderBasis`: static powder functions for *any* distribution of local-field magnitudes in an applied LF (helpers `maxwell_weights`, `gaussian_weights`, `lorentzian_kt_weights`). Use these when the internal fields of an ordered magnet only partly decouple.
@@ -103,6 +104,19 @@ More complete scripts are in [`examples/`](examples):
 
 **Model selection (`pymusr.selection`)**
 - `chi2_threshold`, `independent_frequencies` (look-elsewhere correction for the first frequency) and `select_n`.
+- `rf_harmonics`, `flag_rf_lines`: narrow lines at harmonics of the accelerator RF are suspect (check them against a paramagnetic or reference run).
+
+**Line search (`pymusr.linesearch`)**
+- `LineSearch(asym, baseline, base_params, alpha=...)`: automated search for ZF precession lines and selection of their number by χ² tests:
+
+  ```python
+  base = pm.models.combine(pm.models.exponential, pm.models.exponential, prefixes=("F_", "L_"))
+  ls = pm.LineSearch(asym, base, {"F_lam": pm.Param(20, False, (0, 300))}, alpha=pm.Param(0.95, True),
+                     n_sub=4, time_shift=True, f_band=(1, 100), t_window=0.5)
+  res = ls.run(n_max=4, seeds=lines_from_neighbouring_temperature)
+  print(res.n, res.lines, *res.notes, sep="
+")
+  ```
 
 **Systematics (`pymusr.systematics`)**
 - `refit_variants` refits families of variants (bin width, time window, α ± σ, t0 shifts via `t0_variants`). The largest change in each family is added in quadrature.

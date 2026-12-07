@@ -90,10 +90,27 @@ def powder_order_bessel(t, A0, B, lamT, lamL):
 _SHAPES = ("cos", "cos0", "bessel")
 
 
-def oscillations(n: int, shape: str = "cos0", damping: str = "exp", common_phase: bool = True, baseline=None):
+def _subsample(f, t, width, n_sub, **p):
+    """Average f over each bin with n_sub sub-samples (times clipped at 0, as in the fitter)."""
+    n_sub = max(int(n_sub or 1), 1)
+    off = (np.arange(n_sub) + 0.5) / n_sub - 0.5
+    ts = np.maximum(t[:, None] + off[None, :] * width[:, None], 0.0)
+    return f(ts.ravel(), **p).reshape(ts.shape).mean(1)
+
+
+def _sinhc(x):
+    """sinh(x)/x for complex x, accurate near 0."""
+    x = np.asarray(x, complex)
+    small = np.abs(x) < 1e-4
+    xs = np.where(small, 1.0, x)
+    return np.where(small, 1.0 + x * x / 6.0, np.sinh(xs) / xs)
+
+
+def oscillations(n: int, shape: str = "cos0", damping: str = "exp", common_phase: bool = True, baseline=None,
+                 time_shift: bool = False):
     """Sum of n precession lines, optionally plus a non-oscillating baseline model.
 
-    line i:  a{i} G(2 pi nu{i} t) R(t)
+    line i:  a{i} G(2 pi nu{i} (t - dt)) R(t)
       shape "cos0":   G = cos(x)                (phase fixed at 0: well-defined commensurate field)
             "cos":    G = cos(x + phi)          (common phase 'phi', or 'phi{i}' if common_phase=False)
             "bessel": G = J0(x)                 (sinusoidal / incommensurate field distribution;
@@ -101,9 +118,22 @@ def oscillations(n: int, shape: str = "cos0", damping: str = "exp", common_phase
       damping "exp": R = exp(-lam{i} t);  "gauss": R = exp(-lam{i}^2 t^2 / 2)
     Frequencies in MHz. ``baseline`` is any model whose parameters are appended unchanged.
 
+    time_shift : if True, add one parameter ``dt`` (us) common to all lines, so the precession
+                 is evaluated at t - dt (the damping still uses t). A single time offset absorbs
+                 a t0 error (or a timing delay) consistently for every line, whereas per-line free
+                 phases would each absorb it differently (phase = -360 nu dt) and hide it. With
+                 dt = 0 (or time_shift=False) nothing changes.
+
     In ZF a free phase has no physical meaning for a discrete field; a phase that moves far
     from 0 signals a broad, skewed field distribution, for which "bessel" is the standard
     line shape.
+
+    The returned model has a ``binned(t, width, n_sub, **p)`` method used by the fitter when
+    models are averaged over bins: cosine lines with exponential damping are averaged
+    exactly (analytic integral over each bin, no sub-sampling error even for frequencies close
+    to the inverse bin width); Bessel or Gaussian-damped lines and the baseline are averaged with
+    n_sub sub-samples. The analytic average does not clip at t = 0, so bins that straddle t0
+    (which should not be fitted anyway) differ slightly from the sub-sampled average.
     """
     if shape not in _SHAPES:
         raise ValueError(f"shape must be one of {_SHAPES}")
@@ -114,6 +144,8 @@ def oscillations(n: int, shape: str = "cos0", damping: str = "exp", common_phase
             names.append(f"phi{i}")
     if shape == "cos" and common_phase and n:
         names.append("phi")
+    if time_shift:
+        names.append("dt")
     bnames = list(baseline.params) if baseline is not None else []
     clash = set(names) & set(bnames)
     if clash:
@@ -125,27 +157,56 @@ def oscillations(n: int, shape: str = "cos0", damping: str = "exp", common_phase
             defaults[f"phi{i}"] = 0.0
     if shape == "cos" and common_phase:
         defaults["phi"] = 0.0
+    if time_shift:
+        defaults["dt"] = 0.0
     if baseline is not None:
         defaults.update(baseline.defaults)
 
-    def f(t, **p):
+    def phase(p, i):
+        if shape != "cos":
+            return 0.0
+        return np.deg2rad(p["phi"] if common_phase else p[f"phi{i}"])
+
+    def lines(t, **p):
         t = np.asarray(t, float)
         out = np.zeros_like(t)
+        dt = p["dt"] if time_shift else 0.0
         for i in range(n):
-            x = 2 * np.pi * p[f"nu{i}"] * t
-            if shape == "bessel":
-                g = j0(x)
-            elif shape == "cos0":
-                g = np.cos(x)
-            else:
-                g = np.cos(x + np.deg2rad(p["phi"] if common_phase else p[f"phi{i}"]))
+            x = 2 * np.pi * p[f"nu{i}"] * (t - dt)
+            g = j0(np.abs(x)) if shape == "bessel" else np.cos(x + phase(p, i))
             lam = p[f"lam{i}"]
             r = np.exp(-lam * t) if damping == "exp" else np.exp(-0.5 * (lam * t) ** 2)
             out = out + p[f"a{i}"] * g * r
-        if baseline is not None:
-            out = out + baseline(t, **{k: p[k] for k in bnames})
         return out
+
+    def f(t, **p):
+        out = lines(t, **p)
+        if baseline is not None:
+            out = out + baseline(np.asarray(t, float), **{k: p[k] for k in bnames})
+        return out
+
+    def binned(t, width, n_sub=4, **p):
+        t = np.asarray(t, float)
+        width = np.asarray(width, float)
+        if shape == "bessel" or damping != "exp":
+            out = _subsample(lines, t, width, n_sub, **p)
+        else:
+            out = np.zeros_like(t)
+            dt = p["dt"] if time_shift else 0.0
+            for i in range(n):
+                om = 2 * np.pi * p[f"nu{i}"]
+                z = 1j * om - p[f"lam{i}"]
+                # a e^{-lam t} cos(om (t - dt) + phi) = Re[a e^{i(phi - om dt)} e^{z t}]
+                c = p[f"a{i}"] * np.exp(1j * (phase(p, i) - om * dt))
+                out = out + np.real(c * np.exp(z * t) * _sinhc(z * width / 2))
+        if baseline is not None:
+            bb = getattr(baseline, "binned", None)
+            bp = {k: p[k] for k in bnames}
+            out = out + (bb(t, width, n_sub, **bp) if bb is not None else _subsample(baseline, t, width, n_sub, **bp))
+        return out
+
     f.params = tuple(names + bnames)
     f.defaults = defaults
+    f.binned = binned
     f.__name__ = f"oscillations_{n}_{shape}"
     return f

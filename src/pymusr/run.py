@@ -102,3 +102,46 @@ class Run:
         r = cls(hs, **kw)
         r.meta.update(extra)
         return r
+
+
+def sum_runs(runs: Sequence[Run], check: bool = True) -> Run:
+    """Add the histograms of several runs (same spectrometer and settings) into one run.
+
+    Histograms are matched by title and must have the same number of bins and bin width. With
+    ``check=True`` (default) their t0 and good ranges must agree within half a raw bin, otherwise a
+    ValueError is raised. The result keeps the t0, ranges and metadata of the first run; its
+    temperature (and error, as the spread) is the event-weighted mean, ``n_events`` are summed and
+    ``meta["summed_runs"]`` lists the run numbers.
+    """
+    runs = list(runs)
+    if not runs:
+        raise ValueError("sum_runs needs at least one run")
+    first = runs[0]
+    hs = []
+    for h in first.histograms:
+        c = np.array(h.counts, dtype=np.int64)
+        n_ev = h.n_events
+        for r in runs[1:]:
+            o = r.hist(h.title)
+            if o.n_bins != h.n_bins or not np.isclose(o.ns_per_bin, h.ns_per_bin):
+                raise ValueError(f"histogram '{h.title}' of run {r.run_number}: binning differs from run {first.run_number}")
+            if check:
+                if abs(o.t0 - h.t0) > 0.5:
+                    raise ValueError(f"histogram '{h.title}': t0 {o.t0} (run {r.run_number}) vs {h.t0} (run {first.run_number})")
+                if any(abs(a - b) > 0.5 for a, b in zip(o.good, h.good)):
+                    raise ValueError(f"histogram '{h.title}': good range {o.good} (run {r.run_number}) vs {h.good}")
+            c = c + np.asarray(o.counts, dtype=np.int64)
+            n_ev = None if (n_ev is None or o.n_events is None) else n_ev + o.n_events
+        hs.append(Histogram(h.title, c, h.ns_per_bin, h.t0, h.good, h.bkg, n_ev, dict(h.meta)))
+    w = np.array([float(sum(np.sum(x.counts) for x in r.histograms)) for r in runs])
+    Ts = np.array([r.temperature for r in runs], float)
+    ok = np.isfinite(Ts)
+    T = float(np.sum(w[ok] * Ts[ok]) / np.sum(w[ok])) if ok.any() else np.nan
+    dT = float(np.sqrt(np.sum(w[ok] * (Ts[ok] - T) ** 2) / np.sum(w[ok]))) if ok.sum() > 1 else first.temperature_err
+    nums = [r.run_number for r in runs]
+    out = Run(hs, run_number=first.run_number, title=f"{first.title} (sum of runs {', '.join(map(str, nums))})",
+              sample=first.sample, temperature=T, temperature_err=dT, field=first.field, field_err=first.field_err,
+              lab=first.lab, area=first.area, path=first.path, time_begin=first.time_begin,
+              time_end=runs[-1].time_end, meta=dict(first.meta))
+    out.meta["summed_runs"] = nums
+    return out
