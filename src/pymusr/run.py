@@ -145,3 +145,51 @@ def sum_runs(runs: Sequence[Run], check: bool = True) -> Run:
               time_end=runs[-1].time_end, meta=dict(first.meta))
     out.meta["summed_runs"] = nums
     return out
+
+
+HISTOGRAM_SETTINGS = ("t0", "good", "bkg")
+
+
+def check_histogram_settings(h: Histogram, t0=None, good=None, bkg=None) -> None:
+    """Raise ValueError unless t0, good and bkg (any of them; ``bkg=None`` is allowed and means "no
+    background subtraction") are valid for histogram ``h``: inside the histogram and ranges first < last."""
+    last = h.n_bins - 1
+    if t0 is not None and not 0 <= float(t0) <= last:
+        raise ValueError(f"t0 = {t0} is outside histogram '{h.title}' (bins 0-{last})")
+    for name, rng in (("good range", good), ("background", bkg)):
+        if rng is None:
+            continue
+        a, b = int(rng[0]), int(rng[1])
+        if not 0 <= a < b <= last:
+            raise ValueError(f"{name} {a}-{b} of histogram '{h.title}': need 0 <= first < last <= {last}")
+
+
+def with_histogram_settings(run: Run, settings: Optional[Mapping[str, Mapping]]) -> Run:
+    """Copy of ``run`` with t0, good range or background range replaced for some histograms.
+
+    settings: ``{title: {"t0": float, "good": (first, last), "bkg": (first, last) or None}}`` with 0-based
+    bins and inclusive ranges; any subset of keys and histograms. The counts are shared, not copied, and the
+    original run is unchanged. Use it to apply settings chosen interactively (e.g. in ``pymusr-view``) in a
+    script, before :func:`pymusr.build_asymmetry` or a fit.
+    """
+    from dataclasses import replace
+    if not settings:
+        return run
+    titles = {h.title.lower() for h in run.histograms}
+    for t in settings:
+        if t.lower() not in titles:
+            raise KeyError(f"No histogram '{t}' in run {run.run_number}; available: {run.hist_titles}")
+    lower = {t.lower(): o for t, o in settings.items()}
+    hs = []
+    for h in run.histograms:
+        o = lower.get(h.title.lower()) or {}
+        kw = {}
+        for k, v in o.items():
+            if k not in HISTOGRAM_SETTINGS:
+                raise KeyError(f"unknown histogram setting '{k}' (use {HISTOGRAM_SETTINGS})")
+            kw[k] = float(v) if k == "t0" else (None if v is None else (int(v[0]), int(v[1])))
+        if kw:
+            check_histogram_settings(h, **kw)
+            h = replace(h, **kw)
+        hs.append(h)
+    return replace(run, histograms=hs)

@@ -1,0 +1,7 @@
+# Oldest versions the viewer (pymusr[gui]) is tested with; used by the "gui-minimum" CI job:
+#   python -m pip install -c constraints/gui-minimum.txt -e ".[gui,test]"
+# Raise these together with the lower bounds in pyproject.toml.
+numpy==1.24.4
+scipy==1.10.1
+matplotlib==3.7.0
+PySide6==6.4.0.1

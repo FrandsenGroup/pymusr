@@ -15,6 +15,29 @@
   thresholds with the look-elsewhere correction for every band-searched line, a plain threshold for lines
   tracked from neighbouring temperatures, per-line drop costs and an underdamping requirement.
 - `selection.rf_harmonics` and `selection.flag_rf_lines`: flag narrow lines at harmonics of the accelerator RF.
+- New interactive viewer `pymusr.viewer` (`pymusr-view` command; extra `pymusr[gui]`). It shows two panels side by side with asymmetry and Fourier spectra. Each panel has its own window and binning (sliders and text fields), overlays with vertical offsets, per-run α (default 1), run loading by number and data export. Its Qt-free core, `pymusr.viewer.core`, provides `binned_asymmetry`, `fourier_spectrum` (amplitude-normalised, with gaps allowed), `parse_run_numbers` and `find_run_files`.
+- Viewer histogram window: raw counts with draggable t0, good-range and background markers (or typed values). Edits are per-run overrides that propagate to the asymmetry panels, with reset to file values and copy to other runs. `viewer.core.apply_overrides` and `histogram_info` were added.
+- `background_level(counts, range, ns_per_bin, rf_period_ns)`: the background estimate of `build_asymmetry`, now public (no change in results).
+- Viewer maintenance:
+  - `pymusr-view --check` (environment report and headless self-test, including a simulated mouse drag), `--version` and `--reset-layout`. The check warns about packages loaded from the per-user site-packages folder or `PYTHONPATH`.
+  - `histogram_pair(run, forward, backward)` is now public; the viewer uses no private pymusr functions.
+  - The viewer works with matplotlib toolbar modes given as strings (old versions) or as enums (new versions).
+  - CI: headless viewer tests on Linux, Windows and macOS with PySide6 and PyQt6, a job at the minimum versions (`constraints/gui-minimum.txt`), and a weekly scheduled run.
+- New module `pymusr.spectra`:
+  - `fourier_spectrum` (moved from `pymusr.viewer.core`; unchanged);
+  - `integrate_asymmetry` and `integrated_asymmetry_scan`, which compute the integral and mean of the asymmetry over a time window, with errors, for one run or a series of runs.
+- `with_histogram_settings(run, settings)` and `check_histogram_settings` in `pymusr.run`: apply or validate t0, good range and background changes. They replace `viewer.core.apply_overrides`, and invalid values now raise ValueError.
+- `default_pair(titles)`. `histogram_pair` / `build_asymmetry` given only one of forward and backward now complete it with the other member of the default pair. Previously the given title was silently ignored.
+- Viewer:
+  - integrated-asymmetry window: plots against temperature, field or run number, follows the panel settings, and exports a table;
+  - Analysis menu (Ctrl+H histograms; Ctrl+Shift+1/2 integration);
+  - `ViewerWindow.add_runs(runs)`;
+  - exports record the histogram pair and changed histogram settings.
+- Viewer code structure:
+  - `app.py` is split into `widgets`, `panels`, `histograms`, `integration` and `app`.
+  - The run model (`RunEntry`, with validated α and overrides), the pair and histogram information, display rebinning and the export formats moved to the Qt-free `viewer.core`.
+  - Tests check that `core` imports no GUI, and that the GUI modules use the library only through `core`.
+- README: fixed a broken line in the `LineSearch` example.
 
 ## 0.1.1 (2026-12-05)
 First release on PyPI (`pip install pymusr`). No changes to the analysis code.
