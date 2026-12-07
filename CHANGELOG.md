@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-06)
+New: interactive viewer `pymusr-view` (`pip install "pymusr[gui]"`), `pymusr.spectra` (Fourier spectrum, integrated
+asymmetry), automated ZF line search (`pymusr.linesearch`), `sum_runs` and exact bin averaging of precession lines.
+Behaviour change: `histogram_pair` / `build_asymmetry` given only one of forward and backward now complete the pair
+(previously the given title was ignored).
+
 - `sum_runs(runs)`: add the histograms of several runs (checks binning, t0 and good ranges; event-weighted
   temperature; `meta["summed_runs"]`).
 - `models.oscillations(..., time_shift=True)`: one time offset `dt` common to all lines (absorbs a t0 error
