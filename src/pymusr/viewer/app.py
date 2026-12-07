@@ -121,7 +121,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             bg.addWidget(b, i // 2, i % 2)
         bg.addWidget(hist_btn, 3, 0, 1, 2)
         ll.addLayout(bg)
-        ll.insertWidget(1, pair_box)
+        ll.addWidget(pair_box)
         hint = QtWidgets.QLabel("α = 1 shows the raw asymmetry.\n"
                                 "Double-click α to edit, the colour swatch to recolour,\n"
                                 "a run to inspect its histograms (* = modified t0/range/background).\n"
