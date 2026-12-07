@@ -15,14 +15,29 @@ for the detector balance α and β, so parameters can be compared directly with 
 ## Installation
 
 ```bash
-pip install git+https://github.com/FrandsenGroup/pymusr.git           # library
-pip install "pymusr[plot] @ git+https://github.com/FrandsenGroup/pymusr.git"   # with plotting
-pip install "pymusr[gui] @ git+https://github.com/FrandsenGroup/pymusr.git"    # with the interactive viewer
+pip install pymusr              # library
+pip install "pymusr[plot]"      # with plotting
+pip install "pymusr[gui]"       # with the interactive viewer (pymusr-view)
+# latest development version
+pip install "pymusr[gui] @ git+https://github.com/FrandsenGroup/pymusr.git"
 # development
 git clone https://github.com/FrandsenGroup/pymusr.git && cd pymusr && pip install -e ".[dev]"
 ```
 
-Python ≥ 3.9.
+Python ≥ 3.9. Install pymusr in its own environment (conda or venv), not in the system or per-user Python.
+
+**Windows with Anaconda/Miniconda:** use a conda environment, not a venv made from a conda Python:
+
+```bash
+conda create -n pymusr python=3.12
+conda activate pymusr
+pip install "pymusr[gui]"
+pymusr-view --check
+```
+
+A venv made from a conda Python whose environment contains conda's own Qt (for example after `conda install pyqt`
+or `pyside6`) loads that Qt instead of the one in pip's PySide6, and the viewer fails with "DLL load failed …
+The specified procedure could not be found". `pymusr-view --check` recognises this and says so.
 
 ## Quick start
 

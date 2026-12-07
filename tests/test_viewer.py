@@ -293,6 +293,33 @@ def test_shadowing_warnings_flags_packages_outside_the_environment(monkeypatch, 
     assert "PYTHONNOUSERSITE" in w[-1]
 
 
+def test_conda_qt_conflict_detection(monkeypatch, tmp_path, capsys):
+    import sys
+    from pymusr import viewer
+    from pymusr.viewer import diagnostics
+    base, venv = tmp_path / "conda_env", tmp_path / "venv"
+    (base / "Library" / "bin").mkdir(parents=True)
+    venv.mkdir()
+    f = diagnostics.conda_qt_conflict
+    assert f(str(venv), str(base), "nt") is None                     # base has no Qt
+    (base / "Library" / "bin" / "Qt6Core.dll").write_bytes(b"")
+    msg = f(str(venv), str(base), "nt")
+    assert msg and "conda create -n pymusr" in msg and str(base) in msg
+    assert f(str(base), str(base), "nt") is None                     # the conda env itself, not a venv
+    assert f(str(venv), str(base), "posix") is None                  # Windows only
+    # the hint reaches the user when the viewer cannot load Qt
+    monkeypatch.setattr(diagnostics, "conda_qt_conflict", lambda: "CONFLICT-HINT")
+    assert diagnostics.qt_import_hint(ImportError("x")) == "CONFLICT-HINT"
+    monkeypatch.setitem(sys.modules, "pymusr.viewer.app", None)
+    monkeypatch.delattr(viewer, "app", raising=False)
+    assert viewer.main([]) == 1
+    assert "CONFLICT-HINT" in capsys.readouterr().err
+    monkeypatch.setattr(diagnostics, "conda_qt_conflict", lambda: None)
+    assert "DLL" in diagnostics.qt_import_hint(ImportError("DLL load failed while importing QtCore"), "nt")
+    assert diagnostics.qt_import_hint(ImportError("DLL load failed"), "posix") == ""
+    assert diagnostics.qt_import_hint(ImportError("No module named 'PySide6'"), "nt") == ""
+
+
 # ------------------------------------------------------------------------------ integrated asymmetry
 def test_integrate_asymmetry_constant_signal_and_window():
     t = np.arange(0.005, 2.0, 0.01)
